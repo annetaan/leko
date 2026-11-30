@@ -8,3 +8,9 @@ packages:
 # none resolves to the newest major instead.
 overrides:
   '@types/node': ^24.19.2
+  # `astro check` loads `@astrojs/astro2tsx`, whose `@napi-rs/wasm-runtime`
+  # takes `@emnapi/runtime` as a peer beside a `@emnapi/core` 1.x. Once a 2.0
+  # beta of the runtime is in the tree (rolldown's wasm binding brings one), the
+  # peer can resolve to it, and the mismatched pair throws on load:
+  # "this.bridge.setLastError is not a function".
+  '@emnapi/runtime': ^1.11.3
