@@ -7,6 +7,16 @@ const story = {
   id: 'from-the-keyboard',
   steps: [
     {
+      id: 'heading',
+      target: '[data-note-heading]',
+      message: 'Started from the keyboard, focus is on Next. Press Enter to go on.',
+    },
+    {
+      id: 'form',
+      target: '[data-note-form]',
+      message: 'Enter on Next went on, and focus is on this Next now. Press Enter again.',
+    },
+    {
       id: 'write',
       target: { elements: '[data-note-form]', interactive: true },
       message:
@@ -21,12 +31,15 @@ const story = {
 export const fromTheKeyboard: Case = {
   id: 'from-the-keyboard',
   title: 'From the keyboard',
-  proves: 'A control the application enables after the step is drawn is reached with Tab.',
+  proves:
+    'A tour started from the keyboard lands on the step’s next control, and so ' +
+    'does every Next. A control the application enables after the step is ' +
+    'drawn is reached with Tab.',
 
   mount(root, leko) {
     const panel = html(`
       <div class="panel">
-        <h2>Notes</h2>
+        <h2 data-note-heading>Notes</h2>
         <form data-note-form>
           <label>Note <input type="text" data-note-field /></label>
           <button type="button" data-note-save disabled>Save</button>

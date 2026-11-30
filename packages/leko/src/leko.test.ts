@@ -16,6 +16,7 @@ import {
   holes,
   keep,
   control,
+  pair,
   PATIENCE,
   pause,
   press,
@@ -1942,6 +1943,181 @@ test('Tab reaches the message before the way out', async () => {
 
   target.focus()
   expect(await tabbing(2)).toEqual(['the message', 'the way out'])
+})
+
+test('a blocked button that started the tour loses focus, and Enter does not press it', async () => {
+  const blocked = box('blocked', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+  let presses = 0
+  blocked.addEventListener('click', () => {
+    presses += 1
+  })
+
+  blocked.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+
+  expect(focused()).toBe('the message')
+  await userEvent.keyboard('{Enter}')
+  expect(presses).toBe(0)
+})
+
+test('a blocked field inside a closed shadow root loses focus to the next control', async () => {
+  const host = keep(document.createElement('div'))
+  Object.assign(host.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  const field = document.createElement('input')
+  field.setAttribute('aria-label', 'Closed field')
+  host.attachShadow({ mode: 'closed' }).append(field)
+  document.body.append(host)
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  field.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+
+  expect(focused()).toBe('the message')
+  await userEvent.keyboard('x')
+  expect(field.value).toBe('')
+})
+
+test('a blocked field inside an iframe loses focus to the next control', async () => {
+  const frameEl = keep(document.createElement('iframe'))
+  Object.assign(frameEl.style, { position: 'fixed', left: '100px', top: '100px' })
+  frameEl.srcdoc = '<input aria-label="Framed">'
+  document.body.append(frameEl)
+  await new Promise((resolve) => frameEl.addEventListener('load', resolve, { once: true }))
+  const field = frameEl.contentDocument!.querySelector('input')!
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  field.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+
+  expect(focused()).toBe('the message')
+  await userEvent.keyboard('x')
+  expect(field.value).toBe('')
+})
+
+const saying = (words: string) => (): boolean =>
+  said() && control() !== null && (messageBox().textContent ?? '').includes(words)
+
+test("Next from the keyboard puts focus on the next step's next control", async () => {
+  const [first, second] = pair()
+
+  start([
+    { id: 'one', target: () => first, message: 'First.' },
+    { id: 'two', target: () => second, message: 'Second.' },
+  ])
+  await framed()
+
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await framed()
+
+  expect(messageBox().textContent).toContain('Second.')
+  expect(focused()).toBe('the message')
+})
+
+test("Next from the keyboard during a morph puts focus on the next step's next control", async () => {
+  const [first, second] = pair()
+
+  start(
+    [
+      { id: 'one', target: () => first, message: 'First.' },
+      { id: 'two', target: () => second, message: 'Second.' },
+    ],
+    { duration: 200 },
+  )
+  await shown()
+
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await within(() => !said(), 60, 'the morph never hid the message')
+  await within(saying('Second.'), 120, 'the second step never said its words')
+
+  expect(focused()).toBe('the message')
+})
+
+test('owed focus lands in the opened region on a step that awaits', async () => {
+  const [first] = pair()
+  const field = keep(document.createElement('input'))
+  field.setAttribute('aria-label', 'Note')
+  Object.assign(field.style, { position: 'fixed', left: '100px', top: '500px', margin: '0' })
+  document.body.append(field)
+
+  start([
+    { id: 'one', target: () => first, message: 'First.' },
+    {
+      id: 'two',
+      target: { elements: () => field, interactive: true },
+      message: 'Write a note.',
+      awaits: 'note-written',
+    },
+  ])
+  await framed()
+
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await framed()
+
+  expect(focused()).toBe('Note')
+})
+
+test('owed focus with no home stays on nothing', async () => {
+  const [first] = pair()
+
+  start([
+    { id: 'one', target: () => first, message: 'First.' },
+    { id: 'two', message: 'Loading the draft order…', awaits: 'draft-loaded' },
+  ])
+  await framed()
+
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await framed()
+
+  expect(focused()).toBe('nowhere')
+  await userEvent.tab()
+  expect(focused()).toBe('the way out')
+})
+
+test('focus in the opened region is not moved when the step is drawn again', async () => {
+  const target = box('target', { left: '100px', top: '100px', width: '160px', height: '48px' })
+
+  start([
+    { id: 'use', target: { elements: () => target, interactive: true }, message: 'Press it.' },
+  ])
+  await framed()
+
+  target.focus()
+  window.dispatchEvent(new Event('resize'))
+  await framed()
+
+  expect(focused()).toBe('target')
+})
+
+test("a reached() from the blurred element's focusout handler is acted on", async () => {
+  const other = box('other', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const input = keep(document.createElement('input'))
+  input.setAttribute('aria-label', 'Name')
+  Object.assign(input.style, { position: 'fixed', left: '100px', top: '400px', margin: '0' })
+  document.body.append(input)
+
+  const leko = holding({
+    id: 'story',
+    steps: [
+      { id: 'one', target: () => other, message: 'Leave the field.', awaits: 'left' },
+      { id: 'two', target: () => other, message: 'Second.' },
+    ],
+  })
+  input.addEventListener('focusout', () => leko.reached('left'))
+
+  input.focus()
+  begin(leko, 'story')
+  await framed()
+  await framed()
+
+  expect(messageBox().textContent).toContain('Second.')
 })
 
 test('a target named by its host puts the field in its shadow root in the ring', async () => {

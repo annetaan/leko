@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 
-import { ends, neighbour, treeOrder } from './focus.js'
+import { debt, ends, neighbour, treeOrder } from './focus.js'
 
-// `neighbour` takes plain values. `ends` and `treeOrder` need a page and are
+// `neighbour` and `debt` take plain values. `ends` and `treeOrder` need a page and are
 // driven through one below. The listeners and `.focus()` are driven through a
 // real page in all three browsers by `leko.test.ts`.
 
@@ -52,6 +52,28 @@ test('from nowhere, the first segment with a stop in that direction', () => {
 test('a ring with no stop anywhere has nowhere to send anything', () => {
   expect(neighbour([false, false], 0, false)).toBe(-1)
   expect(neighbour([false, false], -1, true)).toBe(-1)
+})
+
+test('focus outside the ring is blurred and owed', () => {
+  expect(debt('outside', false, false)).toEqual({ blur: true, owed: true })
+  expect(debt('outside', true, true)).toEqual({ blur: true, owed: true })
+})
+
+test('focus in the ring is left and owes nothing', () => {
+  expect(debt('ring', false, true)).toEqual({ blur: false, owed: false })
+  expect(debt('ring', true, false)).toEqual({ blur: false, owed: false })
+})
+
+test('focus on nothing after the ring had it is owed', () => {
+  expect(debt('nowhere', false, true)).toEqual({ blur: false, owed: true })
+})
+
+test('focus on nothing that was owed stays owed', () => {
+  expect(debt('nowhere', true, false)).toEqual({ blur: false, owed: true })
+})
+
+test('focus on nothing that the ring never had owes nothing', () => {
+  expect(debt('nowhere', false, false)).toEqual({ blur: false, owed: false })
 })
 
 // `ends` and `treeOrder` need a page, so these run in the browser project with

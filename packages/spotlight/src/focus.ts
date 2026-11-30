@@ -83,6 +83,25 @@ export function neighbour(open: readonly boolean[], from: number, backward: bool
   return -1
 }
 
+type Place = 'nowhere' | 'ring' | 'outside'
+
+/**
+ * What a step boundary does with focus: whether to take it off where it is,
+ * and whether the ring owes it somewhere afterwards.
+ *
+ * Pure. `inside` is whether focus was last seen inside the ring, which is how
+ * focus on nothing tells focus Leko took away from focus it never had.
+ */
+export function debt(
+  place: Place,
+  owed: boolean,
+  inside: boolean,
+): { readonly blur: boolean; readonly owed: boolean } {
+  if (place === 'outside') return { blur: true, owed: true }
+  if (place === 'ring') return { blur: false, owed: false }
+  return { blur: false, owed: owed || inside }
+}
+
 const hosts = (node: Node): Node[] => {
   const nodes = [node]
   for (let root = node.getRootNode(); root instanceof ShadowRoot;) {
@@ -167,6 +186,35 @@ const active = (): Element | null => {
   return el
 }
 
+const holder = (segments: readonly Segment[], path: readonly EventTarget[]): number =>
+  segments.findIndex((segment) => segment.roots.some((r) => path.includes(r)))
+
+/**
+ * A node and everything above it, stepping out of each shadow root to its
+ * host: the list `composedPath` gives for an event on that node.
+ */
+const ancestors = (node: Node): Node[] => {
+  const nodes: Node[] = []
+  for (let at: Node | null = node; at; at = at instanceof ShadowRoot ? at.host : at.parentNode) {
+    nodes.push(at)
+  }
+  return nodes
+}
+
+/**
+ * Where focus is now, and the element holding it. An element just hidden
+ * still holds focus and counts as nowhere: DESIGN.md, **The ring focus cannot
+ * leave**.
+ */
+const focusNow = (segments: readonly Segment[]): { place: Place; el?: Stop } => {
+  const el = active()
+  if (el === document.body || !(el instanceof HTMLElement || el instanceof SVGElement)) {
+    return { place: 'nowhere' }
+  }
+  if (!reachable(el)) return { place: 'nowhere' }
+  return { place: holder(segments, ancestors(el)) === -1 ? 'outside' : 'ring', el }
+}
+
 /**
  * A ring of segments, and a net that puts focus back in it.
  *
@@ -177,12 +225,19 @@ const active = (): Element | null => {
  * falls out is target, then the message, then the way out. This catches only
  * the two moments Tab would walk out of the ring.
  *
+ * **At a step boundary it also takes focus off what the ring cannot hold**,
+ * and hands focus it took away to the home a {@link set} names. DESIGN.md
+ * says when under **The ring focus cannot leave**.
+ *
  * **It is a net rather than a promise.** A positive `tabindex` in the host page,
  * an `iframe` inside a segment, or a host moving focus on its own can all put
  * focus somewhere this did not plan for. What happens then is one bounce back
  * into the ring rather than anything worse, and DESIGN.md lists the ones that
  * are known. A closed shadow root costs more than a bounce: its stops cannot be
  * listed from outside, and DESIGN.md says what Tab skips because of it.
+ * Focus in a closed shadow root or an `iframe` that the step blocks is taken
+ * off only once the step's words are up and only where they bring a stop to
+ * hand it to, as DESIGN.md says under **The ring focus cannot leave**.
  */
 export class FocusRing {
   /**
@@ -215,6 +270,14 @@ export class FocusRing {
    * the same turn would otherwise be answered for ever.
    */
   private bouncing = false
+  private owed = false
+  /**
+   * Whether focus was last seen inside the ring. Kept across {@link set}, so a
+   * next control hidden for a morph still counts once the ring is replaced.
+   */
+  private inside = false
+  /** The home of the settle that is queued, or `undefined` while none is. */
+  private settling: readonly Element[] | undefined
 
   constructor() {
     document.addEventListener('keydown', this.onKeyDown, true)
@@ -245,14 +308,22 @@ export class FocusRing {
    * (`spike/tab-order-in-the-top-layer/`). A ring that disagreed with the
    * browser would answer a step out of it by sending focus to a segment Tab had
    * just come from, and the two would trade the same pair for ever.
+   *
+   * `home` is where owed focus goes, as candidate roots in order of
+   * preference: the first stop of the first one that has one. The last `set`
+   * of a turn is the one whose home counts. None leaves a debt standing.
    */
-  set(ring: readonly (readonly Element[])[]): void {
+  set(ring: readonly (readonly Element[])[], home: readonly Element[] = []): void {
     this.segments = ring
       .filter((roots) => roots.length > 0)
       .map((roots) => ({ roots }))
       .toSorted((a, b) => treeOrder(a.roots[0]!, b.roots[0]!))
     // The tour moved, so where focus was last is about a ring that is gone.
     this.at = -1
+    // A microtask later, so the application's focus handlers run outside the
+    // draw: DESIGN.md, **The ring focus cannot leave**.
+    if (this.settling === undefined) queueMicrotask(this.settle)
+    this.settling = home
     if (this.segments.length === 0) {
       this.before.remove()
       this.after.remove()
@@ -263,6 +334,33 @@ export class FocusRing {
     // existed would no longer be the last thing in the document.
     document.body.prepend(this.before)
     document.body.append(this.after)
+  }
+
+  /**
+   * Take focus off what the ring cannot hold, and pay a debt to the home.
+   *
+   * The blur runs the application's handlers, so this stops after it when one
+   * of them destroyed the ring or drew another step, whose own settle judges.
+   *
+   * Focus still outside after the blur is paid all the same, because `blur()`
+   * does not always move it: DESIGN.md, **The ring focus cannot leave**.
+   */
+  private readonly settle = (): void => {
+    const home = this.settling
+    this.settling = undefined
+    if (!home) return
+    const now = focusNow(this.segments)
+    const verdict = debt(now.place, this.owed, this.inside)
+    this.owed = verdict.owed
+    if (verdict.blur) now.el?.blur()
+    if (this.segments.length === 0 || this.settling !== undefined) return
+    if (!this.owed || home.length === 0) return
+    this.owed = false
+    if (focusNow(this.segments).place === 'ring') return
+    home
+      .map((candidate) => ends([candidate])?.first)
+      .find((stop) => stop !== undefined)
+      ?.focus()
   }
 
   /**
@@ -283,8 +381,7 @@ export class FocusRing {
     if (event.key !== 'Tab') return
     this.backward = event.shiftKey
     if (this.segments.length === 0) return
-    const path = event.composedPath()
-    const here = this.segments.findIndex((segment) => segment.roots.some((r) => path.includes(r)))
+    const here = holder(this.segments, event.composedPath())
     const segment = this.segments[here]
     if (!segment) return
     const own = ends(segment.roots)
@@ -305,9 +402,10 @@ export class FocusRing {
    * focused node is in it whichever side of a boundary each of them is on.
    */
   private readonly onFocusIn = (event: FocusEvent): void => {
+    this.owed = false
     if (this.segments.length === 0) return
-    const path = event.composedPath()
-    const here = this.segments.findIndex((segment) => segment.roots.some((r) => path.includes(r)))
+    const here = holder(this.segments, event.composedPath())
+    this.inside = here !== -1
     if (here !== -1) {
       this.at = here
       return
@@ -332,5 +430,8 @@ export class FocusRing {
     this.after.remove()
     this.segments = []
     this.at = -1
+    this.settling = undefined
+    this.owed = false
+    this.inside = false
   }
 }
