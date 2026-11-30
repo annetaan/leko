@@ -18,7 +18,12 @@ import { type Case, html } from '../case.js'
 // on the edge of the cutout rather than to the target, so it sits beside this
 // button the same as beside any other. An `anchor-name` written onto the button
 // itself could not be read from out here at all.
+//
+// The other half: a target can also be the host, named with a selector. The
+// ring walks into its open shadow root, so the field inside is reached with
+// Tab — DESIGN.md, **The ring focus cannot leave**.
 const SEND = 'send-button'
+const NOTE = 'note-field'
 
 class SendButton extends HTMLElement {
   connectedCallback(): void {
@@ -48,6 +53,31 @@ class SendButton extends HTMLElement {
 
 if (!customElements.get(SEND)) customElements.define(SEND, SendButton)
 
+class NoteField extends HTMLElement {
+  connectedCallback(): void {
+    if (this.shadowRoot) return
+    const root = this.attachShadow({ mode: 'open' })
+    root.innerHTML = `
+      <style>
+        label {
+          display: inline-flex;
+          gap: 8px;
+          align-items: center;
+        }
+        input {
+          font: inherit;
+          padding: 6px 10px;
+          border: 1px solid #8a8f98;
+          border-radius: 6px;
+        }
+      </style>
+      <label>Note <input type="text" part="input" /></label>
+    `
+  }
+}
+
+if (!customElements.get(NOTE)) customElements.define(NOTE, NoteField)
+
 // #region The story
 /** The component on the page, or `null` before it is mounted. */
 const component = (): SendButton | null => document.querySelector<SendButton>(SEND)
@@ -72,6 +102,14 @@ const story = {
         'through the hole — the boundary changes nothing about the cutout, ' +
         'and nothing about where this box sits either.',
     },
+    {
+      id: 'note',
+      target: { elements: NOTE, interactive: true },
+      message:
+        'The field is inside a shadow root too, and this step names the ' +
+        'component that holds it with a selector. Tab reaches the field, and ' +
+        'goes round it, this box and the way out.',
+    },
   ],
 } satisfies LekoStory
 // #endregion
@@ -82,7 +120,8 @@ export const insideShadowDom: Case = {
   proves:
     'A target is a question, and a function is the form of it the host answers. ' +
     'No selector reaches inside a shadow root, and the cutout does not care: ' +
-    'a press through the open hole reaches the button behind the boundary.',
+    'a press through the open hole reaches the button behind the boundary, ' +
+    'and the field inside a component named by its host is reached with Tab.',
 
   mount(root) {
     const panel = html(`
@@ -100,6 +139,10 @@ export const insideShadowDom: Case = {
         </p>
         <p class="hint" data-status></p>
         <send-button></send-button>
+        <p class="hint">
+          The field below is a custom element too, named by its tag.
+        </p>
+        <note-field></note-field>
       </div>
     `)
 

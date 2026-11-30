@@ -428,12 +428,19 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
 
 - Composition: Includes the tour UI, plus the open target region only when
   `interactive: true`.
-- Order: The ring is document order. The top layer changes what paints over
-  what
+- Order: The ring is shadow-including tree order, compared across shadow
+  boundaries rather than by `compareDocumentPosition` alone, which answers
+  nothing usable for two nodes in different trees. The top layer changes what
+  paints over what
   ([`spike/paint-order-in-the-top-layer/`](spike/paint-order-in-the-top-layer/)),
   not sequential focus navigation, so the browser already walks the order the
   ring wants
   ([`spike/tab-order-in-the-top-layer/`](spike/tab-order-in-the-top-layer/)).
+  A segment's stops are walked into open shadow roots in the order sequential
+  navigation takes: a focusable host before its shadow root, a host whose
+  shadow root delegates focus never a stop itself, a slotted child where its
+  slot is, and a nested shadow root in place
+  ([`spike/tab-order-across-a-shadow-boundary/`](spike/tab-order-across-a-shadow-boundary/)).
 - Mechanism: Intercepts keydown at the ring edges to jump over non-interactive areas, ensuring focus never lands on blocked elements.
 - Stops: A segment is its roots. Its first and last stop are read from the page
   on each Tab `keydown` and each `focusin`, and never kept from the draw, so a
@@ -445,6 +452,11 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
   `from-the-keyboard.ts`.
 - Boundary fallback: Invisible focusable elements at both ends of the DOM catch Tab overflow before it hits browser chrome.
 - Design principle: Acts as a safety net. Edge cases (e.g., iframe, positive tabindex) bounce back into the ring within one keypress.
+  A closed shadow root costs more than a bounce: its `shadowRoot` reads `null`
+  from outside, so its stops cannot be listed. At a segment's edge the last
+  stop that can be seen is taken as the edge and Tab steps over the closed
+  root's stops; between two stops that can be seen, Tab walks it as the
+  browser does.
 - Why `inert` is not used: It is inherited and cannot be lifted from a descendant, so the target region and the tour UI would go inert along with the page.
 - Why a modal `<dialog>` is not used: It would inert the open target too, take focus on every step boundary, and leave the close control (a separate element in a corner) unreachable.
 - Scope: Focus management only. Nothing here advances or modifies tour steps.

@@ -63,10 +63,9 @@ const reachable = (el: Stop): boolean => {
 /**
  * Where a redirect lands, as an index into the ring.
  *
- * Pure, and the only decision this file makes. `open` has one entry per
- * segment, saying whether it has a stop right now, and a segment without one is
- * stepped over. The answer is `-1` where no segment has a stop, and `from` itself
- * where it is the only one that does.
+ * Pure. `open` has one entry per segment, saying whether it has a stop right
+ * now, and a segment without one is stepped over. The answer is `-1` where no
+ * segment has a stop, and `from` itself where it is the only one that does.
  *
  * `from` is the segment focus was last in, or `-1` where it was nowhere: a tour
  * that has just been drawn, or a host that moved focus itself. Forward from
@@ -84,27 +83,69 @@ export function neighbour(open: readonly boolean[], from: number, backward: bool
   return -1
 }
 
+const hosts = (node: Node): Node[] => {
+  const nodes = [node]
+  for (let root = node.getRootNode(); root instanceof ShadowRoot;) {
+    nodes.push(root.host)
+    root = root.host.getRootNode()
+  }
+  return nodes
+}
+
+/**
+ * Shadow-including tree order: a host, then its shadow tree, then its light
+ * children, across any number of shadow boundaries.
+ *
+ * `compareDocumentPosition` alone will not do. Two nodes in different trees
+ * answer `DOCUMENT_POSITION_DISCONNECTED` with a direction left to the engine:
+ * the same pair gives `PRECEDING` in WebKit and `FOLLOWING` in Chromium and
+ * Firefox. So each side climbs from host to host until the two meet in one
+ * tree, and the order is decided there.
+ */
+export function treeOrder(a: Node, b: Node): number {
+  const ours = hosts(a)
+  const theirs = hosts(b)
+  for (const [i, x] of ours.entries()) {
+    const j = theirs.findIndex((y) => y.getRootNode() === x.getRootNode())
+    if (j === -1) continue
+    const y = theirs[j]!
+    if (x === y) return i === j ? 0 : i === 0 ? -1 : 1
+    return x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+  }
+  return 0
+}
+
+const isStop = (el: Element): el is Stop =>
+  (el instanceof HTMLElement || el instanceof SVGElement) &&
+  el.matches(FOCUSABLE) &&
+  !el.shadowRoot?.delegatesFocus &&
+  reachable(el)
+
+const flat = (el: Element): Iterable<Element> => {
+  if (el.shadowRoot) return el.shadowRoot.children
+  if (el instanceof HTMLSlotElement && el.getRootNode() instanceof ShadowRoot) {
+    return el.assignedElements({ flatten: true })
+  }
+  return el.children
+}
+
 /**
  * The first and last places Tab would land inside `roots`, or `undefined` where
  * there are none.
  *
+ * The walk is over the flat tree, the order sequential navigation takes: into
+ * open shadow roots and through slots. DESIGN.md, **The ring focus cannot
+ * leave**, says which rules that is and why a closed shadow root is not walked.
  * A root counts as its own first stop when it is focusable, which is the
  * ordinary case: a step whose target is the button.
  */
 export function ends(roots: readonly Element[]): { first: Stop; last: Stop } | undefined {
   const stops: Stop[] = []
-  for (const root of roots) {
-    if (
-      (root instanceof HTMLElement || root instanceof SVGElement) &&
-      root.matches(FOCUSABLE) &&
-      reachable(root)
-    ) {
-      stops.push(root)
-    }
-    for (const el of root.querySelectorAll<Stop>(FOCUSABLE)) {
-      if (reachable(el)) stops.push(el)
-    }
+  const walk = (el: Element): void => {
+    if (isStop(el)) stops.push(el)
+    for (const child of flat(el)) walk(child)
   }
+  for (const root of roots) walk(root)
   const first = stops[0]
   const last = stops[stops.length - 1]
   return first && last ? { first, last } : undefined
@@ -129,17 +170,19 @@ const active = (): Element | null => {
 /**
  * A ring of segments, and a net that puts focus back in it.
  *
- * **Nothing here reorders what Tab does.** The ring is put in document order,
- * which is the order Tab already takes, and then Tab walks it on its own. The
- * step's target sits in the middle of the page and Leko's chrome is appended to
- * the end of the body, so what falls out is target, then the message, then the
- * way out. This catches only the two moments Tab would walk out of the ring.
+ * **Nothing here reorders what Tab does.** The ring is put in shadow-including
+ * tree order, which for the segments a tour hands over is the order Tab already
+ * takes, and then Tab walks it on its own. The step's target sits in the middle
+ * of the page and Leko's chrome is appended to the end of the body, so what
+ * falls out is target, then the message, then the way out. This catches only
+ * the two moments Tab would walk out of the ring.
  *
  * **It is a net rather than a promise.** A positive `tabindex` in the host page,
  * an `iframe` inside a segment, or a host moving focus on its own can all put
  * focus somewhere this did not plan for. What happens then is one bounce back
  * into the ring rather than anything worse, and DESIGN.md lists the ones that
- * are known.
+ * are known. A closed shadow root costs more than a bounce: its stops cannot be
+ * listed from outside, and DESIGN.md says what Tab skips because of it.
  */
 export class FocusRing {
   /**
@@ -195,22 +238,19 @@ export class FocusRing {
    * here, so a control the application enables after the step is drawn is
    * reached.
    *
-   * **They are sorted into document order** by their first roots, which is the
-   * order Tab takes them. The top layer changes what paints over what and nothing about
-   * sequential focus navigation, so a popover is still reached where it sits in
-   * the tree (`spike/tab-order-in-the-top-layer/`). A ring that disagreed with
-   * the browser would answer a step out of it by sending focus to a segment
-   * Tab had just come from, and the two would trade the same pair for ever.
+   * **They are sorted into shadow-including tree order** by their first roots,
+   * across shadow boundaries, which is the order Tab takes them. The top layer
+   * changes what paints over what and nothing about sequential focus
+   * navigation, so a popover is still reached where it sits in the tree
+   * (`spike/tab-order-in-the-top-layer/`). A ring that disagreed with the
+   * browser would answer a step out of it by sending focus to a segment Tab had
+   * just come from, and the two would trade the same pair for ever.
    */
   set(ring: readonly (readonly Element[])[]): void {
     this.segments = ring
       .filter((roots) => roots.length > 0)
       .map((roots) => ({ roots }))
-      .toSorted((a, b) =>
-        a.roots[0]!.compareDocumentPosition(b.roots[0]!) & Node.DOCUMENT_POSITION_FOLLOWING
-          ? -1
-          : 1,
-      )
+      .toSorted((a, b) => treeOrder(a.roots[0]!, b.roots[0]!))
     // The tour moved, so where focus was last is about a ring that is gone.
     this.at = -1
     if (this.segments.length === 0) {
