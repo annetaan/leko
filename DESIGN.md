@@ -431,7 +431,10 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
   `interactive: true`.
 - Order: The ring is shadow-including tree order, compared across shadow
   boundaries rather than by `compareDocumentPosition` alone, which answers
-  nothing usable for two nodes in different trees. The top layer changes what
+  nothing usable for two nodes in different trees: the direction it gives does
+  not follow tree order, differs between engines, and in WebKit changed from
+  one load to the next
+  ([`spike/where-focus-is-left/`](spike/where-focus-is-left/)). The top layer changes what
   paints over what
   ([`spike/paint-order-in-the-top-layer/`](spike/paint-order-in-the-top-layer/)),
   not sequential focus navigation, so the browser already walks the order the
@@ -472,9 +475,10 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
   after the draw, so the application's `focusout` and `focus` handlers run
   outside the presenter's effects, and a `reached()` from one is acted on
   rather than refused (**One gate, and what it refuses**). An element just
-  hidden keeps focus until the next rendering update in every engine, and
-  counts as nowhere. `blur()` does not take focus out of a closed shadow
-  root in Firefox, nor out of an `<iframe>` in WebKit; focusing the home's
+  hidden is still named as focused a microtask later, when this runs, in
+  every engine measured, and counts as nowhere. `blur()` does not take focus
+  out of a closed shadow root in Firefox, nor out of an `<iframe>` in WebKit
+  ([`spike/where-focus-is-left/`](spike/where-focus-is-left/)); focusing the home's
   stop does, and there is a home only once the step's words are up. So in
   those engines a blocked field in either keeps focus, and takes keys,
   until the words are up, through the whole morph, and for good on a step
@@ -483,12 +487,16 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
   `from-the-keyboard.ts`.
 - Focus at the end: Focus on nothing goes back to where it was when the tour
   was first drawn. The way out and the last Next leave it on nothing, since
-  the popovers holding them are removed. It happens a microtask after the
+  the popovers holding them are removed, and the browser gives nothing back
+  ([`spike/where-focus-is-left/`](spike/where-focus-is-left/)). It happens a microtask after the
   teardown, for the reason the step boundary's does, and an `onLeave` that
   moved focus has had the last word by then. Focus anywhere else stays, an
   opened region's included. A tour drawn with focus on nothing gives nothing
   back, and nor does an origin that is gone or hidden by then; no stand-in is
-  looked for. It does not scroll the page (**Bringing a target into view**). A
+  looked for. It does not scroll the page (**Bringing a target into view**):
+  it passes `preventScroll`, which moved focus and not the page in every
+  engine measured
+  ([`spike/where-focus-is-left/`](spike/where-focus-is-left/)). A
   story handed on through `next` gives focus back and the successor starts
   from there; nothing crosses a page load (**A page load ends the story, and
   hands it on**). See `from-the-keyboard.ts`.

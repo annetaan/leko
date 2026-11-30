@@ -126,10 +126,9 @@ const hosts = (node: Node): Node[] => {
  * children, across any number of shadow boundaries.
  *
  * `compareDocumentPosition` alone will not do. Two nodes in different trees
- * answer `DOCUMENT_POSITION_DISCONNECTED` with a direction left to the engine:
- * the same pair gives `PRECEDING` in WebKit and `FOLLOWING` in Chromium and
- * Firefox. So each side climbs from host to host until the two meet in one
- * tree, and the order is decided there.
+ * answer `DOCUMENT_POSITION_DISCONNECTED` with a direction left to the engine
+ * (`spike/where-focus-is-left/`). So each side climbs from host to host until
+ * the two meet in one tree, and the order is decided there.
  */
 export function treeOrder(a: Node, b: Node): number {
   const ours = hosts(a)
