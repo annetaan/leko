@@ -60,10 +60,10 @@
   },
   "devDependencies": {
     "@annetaan/leko": "workspace:*",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "typescript": "^6.0.3",
     "typescript-7": "npm:typescript@~7.0.2",
-    "vite": "^8.3.5"
+    "vite": "^8.4.0"
   },
   "peerDependencies": {
     "@annetaan/leko": "workspace:*",
