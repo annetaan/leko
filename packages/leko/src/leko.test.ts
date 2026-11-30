@@ -16,6 +16,7 @@ import {
   holes,
   keep,
   control,
+  pair,
   PATIENCE,
   pause,
   press,
@@ -1721,13 +1722,18 @@ test('a resize re-places the cutout instead of replaying the opening', async () 
 // DESIGN.md, **The ring focus cannot leave**. Engines disagree about focus, so
 // these run in all three rather than in `wiring.test.ts`.
 
-/** Where focus is, named the way a reader would name it. */
+/**
+ * Where focus is, named the way a reader would name it: by its label where it
+ * has one, since a field has no text. Followed down through shadow roots,
+ * where `document.activeElement` stops at the host.
+ */
 const focused = (): string => {
-  const el = document.activeElement as HTMLElement | null
+  let el = document.activeElement
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
   if (!el || el === document.body) return 'nowhere'
   if (el.closest('.leko-message')) return 'the message'
   if (el.closest('.leko-close')) return 'the way out'
-  return el.textContent?.trim() ?? el.tagName.toLowerCase()
+  return el.getAttribute('aria-label') ?? el.textContent?.trim() ?? el.tagName.toLowerCase()
 }
 
 /** Tab `times`, and every place focus landed on the way. */
@@ -1773,6 +1779,68 @@ test('an open step puts its target in the ring and comes back to it', async () =
   // a stop, and the page around it still is not.
   expect(seen).toContain('target')
   expect(seen).not.toContain('elsewhere')
+})
+
+function form(...controls: HTMLElement[]): HTMLElement {
+  const el = keep(document.createElement('form'))
+  Object.assign(el.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  el.append(...controls)
+  document.body.append(el)
+  return el
+}
+
+function saveButton(): HTMLButtonElement {
+  const save = document.createElement('button')
+  save.type = 'button'
+  save.textContent = 'Save'
+  save.disabled = true
+  return save
+}
+
+test('a control an opened region enables after the step is drawn is reached with Tab', async () => {
+  const input = document.createElement('input')
+  input.setAttribute('aria-label', 'Note')
+  const save = saveButton()
+  const region = form(input, save)
+
+  start([
+    {
+      id: 'write',
+      target: { elements: () => region, interactive: true },
+      message: 'Write a note.',
+      awaits: 'changes-saved',
+    },
+  ])
+  await framed()
+
+  save.disabled = false
+  input.focus()
+  expect(await tabbing(2)).toEqual(['Save', 'the way out'])
+  await userEvent.tab({ shift: true })
+  expect(focused()).toBe('Save')
+})
+
+test('an opened region with nothing to focus when drawn joins the ring once it has', async () => {
+  const save = saveButton()
+  const region = form(save)
+
+  start([
+    {
+      id: 'write',
+      target: { elements: () => region, interactive: true },
+      message: 'Write a note.',
+      awaits: 'changes-saved',
+    },
+  ])
+  await framed()
+
+  closer()!.focus()
+  await userEvent.tab()
+  expect(focused()).toBe('the way out')
+
+  save.disabled = false
+  await userEvent.tab()
+  expect(focused()).toBe('Save')
 })
 
 test('shift-tab out of the ring lands on the end it was heading for', async () => {
@@ -1875,6 +1943,539 @@ test('Tab reaches the message before the way out', async () => {
 
   target.focus()
   expect(await tabbing(2)).toEqual(['the message', 'the way out'])
+})
+
+test('a blocked button that started the tour loses focus, and Enter does not press it', async () => {
+  const blocked = box('blocked', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+  let presses = 0
+  blocked.addEventListener('click', () => {
+    presses += 1
+  })
+
+  blocked.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+
+  expect(focused()).toBe('the message')
+  await userEvent.keyboard('{Enter}')
+  expect(presses).toBe(0)
+})
+
+test('a blocked field inside a closed shadow root loses focus to the next control', async () => {
+  const host = keep(document.createElement('div'))
+  Object.assign(host.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  const field = document.createElement('input')
+  field.setAttribute('aria-label', 'Closed field')
+  host.attachShadow({ mode: 'closed' }).append(field)
+  document.body.append(host)
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  field.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+
+  expect(focused()).toBe('the message')
+  await userEvent.keyboard('x')
+  expect(field.value).toBe('')
+})
+
+test('a blocked field inside an iframe loses focus to the next control', async () => {
+  const frameEl = keep(document.createElement('iframe'))
+  Object.assign(frameEl.style, { position: 'fixed', left: '100px', top: '100px' })
+  frameEl.srcdoc = '<input aria-label="Framed">'
+  document.body.append(frameEl)
+  await new Promise((resolve) => frameEl.addEventListener('load', resolve, { once: true }))
+  const field = frameEl.contentDocument!.querySelector('input')!
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  field.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+
+  expect(focused()).toBe('the message')
+  await userEvent.keyboard('x')
+  expect(field.value).toBe('')
+})
+
+const saying = (words: string) => (): boolean =>
+  said() && control() !== null && (messageBox().textContent ?? '').includes(words)
+
+test("Next from the keyboard puts focus on the next step's next control", async () => {
+  const [first, second] = pair()
+
+  start([
+    { id: 'one', target: () => first, message: 'First.' },
+    { id: 'two', target: () => second, message: 'Second.' },
+  ])
+  await framed()
+
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await framed()
+
+  expect(messageBox().textContent).toContain('Second.')
+  expect(focused()).toBe('the message')
+})
+
+test("Next from the keyboard during a morph puts focus on the next step's next control", async () => {
+  const [first, second] = pair()
+
+  start(
+    [
+      { id: 'one', target: () => first, message: 'First.' },
+      { id: 'two', target: () => second, message: 'Second.' },
+    ],
+    { duration: 200 },
+  )
+  await shown()
+
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await within(() => !said(), 60, 'the morph never hid the message')
+  await within(saying('Second.'), 120, 'the second step never said its words')
+
+  expect(focused()).toBe('the message')
+})
+
+test('owed focus lands in the opened region on a step that awaits', async () => {
+  const [first] = pair()
+  const field = keep(document.createElement('input'))
+  field.setAttribute('aria-label', 'Note')
+  Object.assign(field.style, { position: 'fixed', left: '100px', top: '500px', margin: '0' })
+  document.body.append(field)
+
+  start([
+    { id: 'one', target: () => first, message: 'First.' },
+    {
+      id: 'two',
+      target: { elements: () => field, interactive: true },
+      message: 'Write a note.',
+      awaits: 'note-written',
+    },
+  ])
+  await framed()
+
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await framed()
+
+  expect(focused()).toBe('Note')
+})
+
+test('owed focus with no home stays on nothing', async () => {
+  const [first] = pair()
+
+  start([
+    { id: 'one', target: () => first, message: 'First.' },
+    { id: 'two', message: 'Loading the draft order…', awaits: 'draft-loaded' },
+  ])
+  await framed()
+
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await framed()
+
+  expect(focused()).toBe('nowhere')
+  await userEvent.tab()
+  expect(focused()).toBe('the way out')
+})
+
+test('focus in the opened region is not moved when the step is drawn again', async () => {
+  const target = box('target', { left: '100px', top: '100px', width: '160px', height: '48px' })
+
+  start([
+    { id: 'use', target: { elements: () => target, interactive: true }, message: 'Press it.' },
+  ])
+  await framed()
+
+  target.focus()
+  window.dispatchEvent(new Event('resize'))
+  await framed()
+
+  expect(focused()).toBe('target')
+})
+
+test("a reached() from the blurred element's focusout handler is acted on", async () => {
+  const other = box('other', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const input = keep(document.createElement('input'))
+  input.setAttribute('aria-label', 'Name')
+  Object.assign(input.style, { position: 'fixed', left: '100px', top: '400px', margin: '0' })
+  document.body.append(input)
+
+  const leko = holding({
+    id: 'story',
+    steps: [
+      { id: 'one', target: () => other, message: 'Leave the field.', awaits: 'left' },
+      { id: 'two', target: () => other, message: 'Second.' },
+    ],
+  })
+  input.addEventListener('focusout', () => leko.reached('left'))
+
+  input.focus()
+  begin(leko, 'story')
+  await framed()
+  await framed()
+
+  expect(messageBox().textContent).toContain('Second.')
+})
+
+const byTheWayOut = async (): Promise<void> => {
+  closer()!.querySelector('button')!.focus()
+  await userEvent.keyboard('{Enter}')
+  await framed()
+}
+
+const byNext = async (): Promise<void> => {
+  control()!.focus()
+  await userEvent.keyboard('{Enter}')
+  await framed()
+}
+
+test('the way out gives focus back to where it was', async () => {
+  const origin = box('origin', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  origin.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await byTheWayOut()
+
+  expect(scrim()).toBeNull()
+  expect(focused()).toBe('origin')
+})
+
+test('the last Next gives focus back to where it was', async () => {
+  const origin = box('origin', { left: '300px', top: '100px', width: '160px', height: '48px' })
+  const [first, second] = pair()
+
+  origin.focus()
+  start([
+    { id: 'one', target: () => first, message: 'First.' },
+    { id: 'two', target: () => second, message: 'Second.' },
+  ])
+  await framed()
+  await byNext()
+  expect(messageBox().textContent).toContain('Second.')
+  await byNext()
+
+  expect(scrim()).toBeNull()
+  expect(focused()).toBe('origin')
+})
+
+test('focus left on an opened target stays there when the tour ends', async () => {
+  const origin = box('origin', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  origin.focus()
+  const leko = start([
+    { id: 'use', target: { elements: () => target, interactive: true }, message: 'Press it.' },
+  ])
+  await framed()
+  target.focus()
+  leko.stop()
+  await framed()
+
+  expect(focused()).toBe('target')
+})
+
+test('focus an onLeave moves stays where it put it', async () => {
+  const origin = box('origin', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const other = box('other', { left: '300px', top: '100px', width: '160px', height: '48px' })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  origin.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.', onLeave: () => other.focus() }])
+  await framed()
+  await byNext()
+
+  expect(scrim()).toBeNull()
+  expect(focused()).toBe('other')
+})
+
+test('a tour begun with focus on nothing leaves it on nothing', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await byTheWayOut()
+
+  expect(scrim()).toBeNull()
+  expect(focused()).toBe('nowhere')
+})
+
+test('a story handed on through next gives focus back when the last one ends', async () => {
+  const origin = box('origin', { left: '300px', top: '100px', width: '160px', height: '48px' })
+  const [first, second] = pair()
+
+  const leko = holding({
+    id: 'first',
+    steps: [{ id: 'one', target: () => first, message: 'First.' }],
+    next: { id: 'second', steps: [{ id: 'two', target: () => second, message: 'Second.' }] },
+  })
+  origin.focus()
+  begin(leko, 'first')
+  await framed()
+  await byNext()
+  await framed()
+  expect(messageBox().textContent).toContain('Second.')
+  await byNext()
+
+  expect(scrim()).toBeNull()
+  expect(focused()).toBe('origin')
+})
+
+test('giving focus back does not scroll the page', async () => {
+  const spacer = keep(document.createElement('div'))
+  spacer.style.height = '3000px'
+  document.body.append(spacer)
+  const origin = box('origin', {
+    position: 'absolute',
+    left: '100px',
+    top: '100px',
+    width: '160px',
+    height: '48px',
+  })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  origin.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  window.scrollTo(0, 1000)
+  await byTheWayOut()
+
+  expect(window.scrollY).toBe(1000)
+  expect(focused()).toBe('origin')
+  window.scrollTo(0, 0)
+})
+
+test('an origin inside a shadow root is given back', async () => {
+  const host = keep(document.createElement('div'))
+  Object.assign(host.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  const field = document.createElement('input')
+  field.setAttribute('aria-label', 'Shadow field')
+  host.attachShadow({ mode: 'open' }).append(field)
+  document.body.append(host)
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  field.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await byTheWayOut()
+
+  expect(scrim()).toBeNull()
+  expect(focused()).toBe('Shadow field')
+})
+
+test('a start() from the focus handler of the element focus goes back to is acted on', async () => {
+  const origin = box('origin', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  origin.focus()
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  origin.addEventListener(
+    'focus',
+    () =>
+      leko.start({
+        id: 'again',
+        steps: [{ id: 'again', target: () => target, message: 'Again.' }],
+      }),
+    { once: true },
+  )
+  await byTheWayOut()
+  await framed()
+
+  expect(messageBox().textContent).toContain('Again.')
+})
+
+const escaping = async (from: HTMLElement): Promise<void> => {
+  from.focus()
+  await userEvent.keyboard('{Escape}')
+  await framed()
+}
+
+test('Escape on the next control ends the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await escaping(control()!)
+
+  expect(leko.state).toBe('idle')
+  expect(scrim()).toBeNull()
+})
+
+test('Escape on the way out ends the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await escaping(closer()!.querySelector('button')!)
+
+  expect(leko.state).toBe('idle')
+  expect(scrim()).toBeNull()
+})
+
+test('Escape on a way out drawn by renderClose ends the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+  const leave = document.createElement('button')
+  leave.textContent = 'Leave'
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }], {
+    renderClose: (root, stop) => {
+      leave.addEventListener('click', stop)
+      root.append(leave)
+    },
+  })
+  await framed()
+  await escaping(leave)
+
+  expect(leko.state).toBe('idle')
+  expect(scrim()).toBeNull()
+})
+
+test('Escape gives focus back to where it was', async () => {
+  const origin = box('origin', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  origin.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await escaping(closer()!.querySelector('button')!)
+
+  expect(scrim()).toBeNull()
+  expect(focused()).toBe('origin')
+})
+
+test('Escape inside an opened region does not end the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([
+    { id: 'use', target: { elements: () => target, interactive: true }, message: 'Press it.' },
+  ])
+  await framed()
+  await escaping(target)
+
+  expect(leko.state).toBe('running')
+  expect(scrim()).not.toBeNull()
+})
+
+test('Escape with focus on nothing does not end the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  expect(focused()).toBe('nowhere')
+  await userEvent.keyboard('{Escape}')
+  await framed()
+
+  expect(leko.state).toBe('running')
+  expect(scrim()).not.toBeNull()
+})
+
+test('Escape during a composition on the way out does not end the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  const button = closer()!.querySelector('button')!
+  button.focus()
+  button.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+  )
+  await framed()
+
+  expect(leko.state).toBe('running')
+  expect(scrim()).not.toBeNull()
+})
+
+test('Escape that ends the tour does not reach the page', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+  const heard: string[] = []
+  const hear = (event: KeyboardEvent): void => {
+    heard.push(event.key)
+  }
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  document.addEventListener('keydown', hear)
+  try {
+    await escaping(closer()!.querySelector('button')!)
+  } finally {
+    document.removeEventListener('keydown', hear)
+  }
+
+  expect(leko.state).toBe('idle')
+  expect(heard).not.toContain('Escape')
+})
+
+test('a target named by its host puts the field in its shadow root in the ring', async () => {
+  const field = keep(document.createElement('div'))
+  field.dataset['field'] = ''
+  Object.assign(field.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  const input = document.createElement('input')
+  input.setAttribute('aria-label', 'Note')
+  field.attachShadow({ mode: 'open' }).append(input)
+  document.body.append(field)
+  box('elsewhere', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  start([
+    {
+      id: 'write',
+      target: { elements: '[data-field]', interactive: true },
+      message: 'Write a note.',
+    },
+  ])
+  await framed()
+
+  input.focus()
+  expect(await tabbing(3)).toEqual(['the message', 'the way out', 'Note'])
+})
+
+test('an open target inside a shadow root comes before the message', async () => {
+  // Passes with the old sort too: three segments in any order are a rotation of
+  // one ring. `tree order crosses shadow boundaries` in `focus.test.ts` is the
+  // check of the order itself.
+  const host = keep(document.createElement('div'))
+  Object.assign(host.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  const root = host.attachShadow({ mode: 'open' })
+  root.innerHTML = '<button>inside</button>'
+  document.body.append(host)
+
+  start([
+    {
+      id: 'use',
+      target: { elements: () => root.querySelector('button'), interactive: true },
+      message: 'Press it.',
+    },
+  ])
+  await framed()
+
+  root.querySelector('button')!.focus()
+  expect(await tabbing(3)).toEqual(['the message', 'the way out', 'inside'])
+})
+
+test('a way out renderClose draws inside a shadow root is in the ring', async () => {
+  const target = box('target', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const leave = document.createElement('button')
+  leave.textContent = 'Leave'
+
+  start(
+    [{ id: 'use', target: { elements: () => target, interactive: true }, message: 'Press it.' }],
+    {
+      renderClose: (root, stop) => {
+        leave.addEventListener('click', stop)
+        root.attachShadow({ mode: 'open' }).append(leave)
+      },
+    },
+  )
+  await framed()
+
+  control()!.focus()
+  expect(await tabbing(2)).toEqual(['Leave', 'target'])
 })
 
 test("the way out avoids the corner the host's chrome owns", async () => {

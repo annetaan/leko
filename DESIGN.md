@@ -239,6 +239,7 @@ Without a built-in close control, host applications risk trapping users under th
 - **Is positioned automatically:** Leko places the control in a screen corner that no hole covers, and no chrome the host named as its own either, which arrives in the same list of boxes. Where every corner is covered, it takes the least covered one, even over a target the step opened. It is placed at the size it has now, and placed again whenever that size changes: what `renderClose` draws may arrive after the call returns, and a label may change width mid-step. What is read on a change of its size is Leko's own box and the viewport's size, never the page's content or its targets, and never on a scroll.
 - **Paints above the message:** both are popovers in the top layer, where `z-index` has no effect and the one shown later paints on top ([`spike/paint-order-in-the-top-layer/`](spike/paint-order-in-the-top-layer/)). So the message goes into the top layer, still hidden, before the way out, the first time anything is drawn, and neither leaves it until the tour ends. Where the two meet, the way out covers the message. That also puts the message before the way out in document order, the order **The ring focus cannot leave** takes. The corner does not dodge the message: the message is anchored and the browser carries it on every scroll, so a corner chosen against where it was is wrong after the first scroll, and choosing again would be reading layout while the user scrolls. A docked message does not ride a scroll, but the corner is chosen without it all the same: `DomPresenter.say` places the way out before it shows the message, and `freeCorner` takes only the holes and the chrome.
 - **Is the only global control:** Unlike "Next" (which is step-specific and derived from `awaits`), ending the tour is always permitted and available unconditionally.
+- **Ends on Escape from Leko's own chrome:** Escape pressed while focus is on the message or the way out, a box `renderClose` drew included, ends the tour as a press of the way out does, and goes no further into the page: the key landed on Leko's own popovers, so it can only mean the tour, and an application that closes a drawer on Escape would otherwise close it in the same keypress. Focus then goes back as **The ring focus cannot leave** says under Focus at the end. Escape anywhere else, the opened region included, is the application's: a menu or a combobox a step opened closes on it, and Leko cannot tell that Escape from one meant for the tour. A user whose focus is in the opened region is one Tab from the way out (**The ring focus cannot leave**). Escape ends the tour and never advances a step, so the second constraint is untouched. See `from-the-keyboard.ts`.
 
 **The way out is the one exception to the first constraint that Leko makes on purpose.** It has to be pressable on every step. A tour that can neither move on nor be left traps the user under the scrim, and that is worse than covering a corner of a target the step opened. The message gets no such exception. While the way out is on screen the tour can still be left, so a message off screen beside an opened hole costs the step and nothing more. **The message** says where that happens.
 
@@ -428,17 +429,77 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
 
 - Composition: Includes the tour UI, plus the open target region only when
   `interactive: true`.
-- Order: The ring is document order. The top layer changes what paints over
-  what
+- Order: The ring is shadow-including tree order, compared across shadow
+  boundaries rather than by `compareDocumentPosition` alone, which answers
+  nothing usable for two nodes in different trees: the direction it gives does
+  not follow tree order, differs between engines, and in WebKit changed from
+  one load to the next
+  ([`spike/where-focus-is-left/`](spike/where-focus-is-left/)). The top layer changes what
+  paints over what
   ([`spike/paint-order-in-the-top-layer/`](spike/paint-order-in-the-top-layer/)),
   not sequential focus navigation, so the browser already walks the order the
   ring wants
   ([`spike/tab-order-in-the-top-layer/`](spike/tab-order-in-the-top-layer/)).
+  A segment's stops are walked into open shadow roots in the order sequential
+  navigation takes: a focusable host before its shadow root, a host whose
+  shadow root delegates focus never a stop itself, a slotted child where its
+  slot is, and a nested shadow root in place
+  ([`spike/tab-order-across-a-shadow-boundary/`](spike/tab-order-across-a-shadow-boundary/)).
 - Mechanism: Intercepts keydown at the ring edges to jump over non-interactive areas, ensuring focus never lands on blocked elements.
+- Stops: A segment is its roots. Its first and last stop are read from the page
+  on each Tab `keydown` and each `focusin`, and never kept from the draw, so a
+  control the opened region enables after the step is drawn is reached, and a
+  segment with no stop at that moment is stepped over. The read happens on a
+  key press and never during a scroll, so it is not what **Scrolling** rules
+  out, and **The page is measured when a step is drawn, and not again** is
+  about where a hole is cut, not about which stops Tab may reach. See
+  `from-the-keyboard.ts`.
 - Boundary fallback: Invisible focusable elements at both ends of the DOM catch Tab overflow before it hits browser chrome.
 - Design principle: Acts as a safety net. Edge cases (e.g., iframe, positive tabindex) bounce back into the ring within one keypress.
+  A closed shadow root costs more than a bounce: its `shadowRoot` reads `null`
+  from outside, so its stops cannot be listed. At a segment's edge the last
+  stop that can be seen is taken as the edge and Tab steps over the closed
+  root's stops; between two stops that can be seen, Tab walks it as the
+  browser does.
 - Why `inert` is not used: It is inherited and cannot be lifted from a descendant, so the target region and the tour UI would go inert along with the page.
 - Why a modal `<dialog>` is not used: It would inert the open target too, take focus on every step boundary, and leave the close control (a separate element in a corner) unreachable.
+- Focus at a step boundary: Moved only where the ring cannot take it. Focus
+  on an element the step blocks is taken off it, so a key cannot press what
+  the scrim blocks. Focus Leko took away, that one or the next control hidden
+  for the morph, is owed, and once the step's words are up it is handed to
+  the next control, else the first stop of the opened region, else nowhere;
+  never to the way out, where a second Enter would end the tour. Focus already
+  in the ring is never moved, and a page that hands over a tour with focus on
+  nothing is left alone, which is why this agrees with the objection to the
+  dialog rather than taking focus on every boundary. It happens a microtask
+  after the draw, so the application's `focusout` and `focus` handlers run
+  outside the presenter's effects, and a `reached()` from one is acted on
+  rather than refused (**One gate, and what it refuses**). An element just
+  hidden is still named as focused a microtask later, when this runs, in
+  every engine measured, and counts as nowhere. `blur()` does not take focus
+  out of a closed shadow root in Firefox, nor out of an `<iframe>` in WebKit
+  ([`spike/where-focus-is-left/`](spike/where-focus-is-left/)); focusing the home's
+  stop does, and there is a home only once the step's words are up. So in
+  those engines a blocked field in either keeps focus, and takes keys,
+  until the words are up, through the whole morph, and for good on a step
+  that awaits and whose opened region has no stop when the words come up,
+  nothing opened included, since there is no stop to hand it to. See
+  `from-the-keyboard.ts`.
+- Focus at the end: Focus on nothing goes back to where it was when the tour
+  was first drawn. The way out and the last Next leave it on nothing, since
+  the popovers holding them are removed, and the browser gives nothing back
+  ([`spike/where-focus-is-left/`](spike/where-focus-is-left/)). It happens a microtask after the
+  teardown, for the reason the step boundary's does, and an `onLeave` that
+  moved focus has had the last word by then. Focus anywhere else stays, an
+  opened region's included. A tour drawn with focus on nothing gives nothing
+  back, and nor does an origin that is gone or hidden by then; no stand-in is
+  looked for. It does not scroll the page (**Bringing a target into view**):
+  it passes `preventScroll`, which moved focus and not the page in every
+  engine measured
+  ([`spike/where-focus-is-left/`](spike/where-focus-is-left/)). A
+  story handed on through `next` gives focus back and the successor starts
+  from there; nothing crosses a page load (**A page load ends the story, and
+  hands it on**). See `from-the-keyboard.ts`.
 - Scope: Focus management only. Nothing here advances or modifies tour steps.
 
 ## A failed attempt
@@ -944,7 +1005,8 @@ in, and the way a tutorial is dressed, stay with the application: typing into
 an input on the user's behalf, intercepting keystrokes, moving a cursor across
 the screen, revealing a message one character at a time — each reaches into the
 host's reactivity model or imposes a visual language on it, and none is
-geometry. **Because Leko never places an element over the target, the
+geometry. Hearing Escape on Leko's own message and way out is not intercepting
+a keystroke of the host's, and **The way out** says why. **Because Leko never places an element over the target, the
 application is free to drive the real elements while a step is showing.**
 
 - **A story that is not running observes nothing.** Progress recorded while
