@@ -459,6 +459,27 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
   browser does.
 - Why `inert` is not used: It is inherited and cannot be lifted from a descendant, so the target region and the tour UI would go inert along with the page.
 - Why a modal `<dialog>` is not used: It would inert the open target too, take focus on every step boundary, and leave the close control (a separate element in a corner) unreachable.
+- Focus at a step boundary: Moved only where the ring cannot take it. Focus
+  on an element the step blocks is taken off it, so a key cannot press what
+  the scrim blocks. Focus Leko took away, that one or the next control hidden
+  for the morph, is owed, and once the step's words are up it is handed to
+  the next control, else the first stop of the opened region, else nowhere;
+  never to the way out, where a second Enter would end the tour. Focus already
+  in the ring is never moved, and a page that hands over a tour with focus on
+  nothing is left alone, which is why this agrees with the objection to the
+  dialog rather than taking focus on every boundary. It happens a microtask
+  after the draw, so the application's `focusout` and `focus` handlers run
+  outside the presenter's effects, and a `reached()` from one is acted on
+  rather than refused (**One gate, and what it refuses**). An element just
+  hidden keeps focus until the next rendering update in every engine, and
+  counts as nowhere. `blur()` does not take focus out of a closed shadow
+  root in Firefox, nor out of an `<iframe>` in WebKit; focusing the home's
+  stop does, and there is a home only once the step's words are up. So in
+  those engines a blocked field in either keeps focus, and takes keys,
+  until the words are up, through the whole morph, and for good on a step
+  that awaits and whose opened region has no stop when the words come up,
+  nothing opened included, since there is no stop to hand it to. See
+  `from-the-keyboard.ts`.
 - Scope: Focus management only. Nothing here advances or modifies tour steps.
 
 ## A failed attempt

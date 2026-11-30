@@ -715,7 +715,7 @@ export class DomPresenter implements Presenter<LekoWorld> {
     const { message } = this.showClose([...onScreen, ...chrome])
     if (!content.text && !content.error && !content.next) {
       message.hide()
-      this.showRing(holes)
+      this.showRing(holes, [message.element, ...openElements(holes)])
       return
     }
     const gap = this.setting(step, 'padding')
@@ -731,7 +731,7 @@ export class DomPresenter implements Presenter<LekoWorld> {
       // hang it off, which is what makes the box dock instead.
       inner && holes?.length ? (side) => inner.anchorTo(side) : undefined,
     )
-    this.showRing(holes)
+    this.showRing(holes, [message.element, ...openElements(holes)])
   }
 
   /**
@@ -802,14 +802,19 @@ export class DomPresenter implements Presenter<LekoWorld> {
    * Say what Tab may reach — called wherever the chrome or the step changes.
    *
    * The message goes in whether or not it has a stop right now, and the ring
-   * asks the page when Tab is pressed, as `FocusRing.set` says.
+   * asks the page when Tab is pressed, as `FocusRing.set` says. `home` is
+   * handed only by {@link say}, once the words are up and the next control
+   * with them.
    */
-  private showRing(holes: Hole[] | null): void {
+  private showRing(holes: Hole[] | null, home?: readonly Element[]): void {
     this.ring ??= new FocusRing()
-    this.ring.set([
-      openElements(holes),
-      ...(this.popovers ? [[this.popovers.message.element], [this.popovers.close.element]] : []),
-    ])
+    this.ring.set(
+      [
+        openElements(holes),
+        ...(this.popovers ? [[this.popovers.message.element], [this.popovers.close.element]] : []),
+      ],
+      home,
+    )
   }
 
   /**
