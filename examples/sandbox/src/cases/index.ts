@@ -7,6 +7,7 @@ import { closeThroughAPortal } from './close-through-a-portal.js'
 import { fixedChrome } from './fixed-chrome.js'
 import { followALink } from './follow-a-link.js'
 import { formValidation } from './form-validation.js'
+import { fromTheKeyboard } from './from-the-keyboard.js'
 import { haloFollows } from './halo-follows.js'
 import { hiddenTarget } from './hidden-target.js'
 import { hostChrome } from './host-chrome.js'
@@ -72,5 +73,6 @@ export const cases: Case[] = [
   hiddenTarget,
   whichMatch,
   insideShadowDom,
+  fromTheKeyboard,
   svgTarget,
 ]

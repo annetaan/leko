@@ -435,6 +435,14 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
   ring wants
   ([`spike/tab-order-in-the-top-layer/`](spike/tab-order-in-the-top-layer/)).
 - Mechanism: Intercepts keydown at the ring edges to jump over non-interactive areas, ensuring focus never lands on blocked elements.
+- Stops: A segment is its roots. Its first and last stop are read from the page
+  on each Tab `keydown` and each `focusin`, and never kept from the draw, so a
+  control the opened region enables after the step is drawn is reached, and a
+  segment with no stop at that moment is stepped over. The read happens on a
+  key press and never during a scroll, so it is not what **Scrolling** rules
+  out, and **The page is measured when a step is drawn, and not again** is
+  about where a hole is cut, not about which stops Tab may reach. See
+  `from-the-keyboard.ts`.
 - Boundary fallback: Invisible focusable elements at both ends of the DOM catch Tab overflow before it hits browser chrome.
 - Design principle: Acts as a safety net. Edge cases (e.g., iframe, positive tabindex) bounce back into the ring within one keypress.
 - Why `inert` is not used: It is inherited and cannot be lifted from a descendant, so the target region and the tour UI would go inert along with the page.

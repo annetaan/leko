@@ -1775,6 +1775,68 @@ test('an open step puts its target in the ring and comes back to it', async () =
   expect(seen).not.toContain('elsewhere')
 })
 
+function form(...controls: HTMLElement[]): HTMLElement {
+  const el = keep(document.createElement('form'))
+  Object.assign(el.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  el.append(...controls)
+  document.body.append(el)
+  return el
+}
+
+function saveButton(): HTMLButtonElement {
+  const save = document.createElement('button')
+  save.type = 'button'
+  save.textContent = 'Save'
+  save.disabled = true
+  return save
+}
+
+test('a control an opened region enables after the step is drawn is reached with Tab', async () => {
+  const input = document.createElement('input')
+  input.setAttribute('aria-label', 'Note')
+  const save = saveButton()
+  const region = form(input, save)
+
+  start([
+    {
+      id: 'write',
+      target: { elements: () => region, interactive: true },
+      message: 'Write a note.',
+      awaits: 'changes-saved',
+    },
+  ])
+  await framed()
+
+  save.disabled = false
+  input.focus()
+  expect(await tabbing(2)).toEqual(['Save', 'the way out'])
+  await userEvent.tab({ shift: true })
+  expect(focused()).toBe('Save')
+})
+
+test('an opened region with nothing to focus when drawn joins the ring once it has', async () => {
+  const save = saveButton()
+  const region = form(save)
+
+  start([
+    {
+      id: 'write',
+      target: { elements: () => region, interactive: true },
+      message: 'Write a note.',
+      awaits: 'changes-saved',
+    },
+  ])
+  await framed()
+
+  closer()!.focus()
+  await userEvent.tab()
+  expect(focused()).toBe('the way out')
+
+  save.disabled = false
+  await userEvent.tab()
+  expect(focused()).toBe('Save')
+})
+
 test('shift-tab out of the ring lands on the end it was heading for', async () => {
   const target = box('target', { left: '100px', top: '100px', width: '160px', height: '48px' })
   box('elsewhere', { left: '100px', top: '400px', width: '160px', height: '48px' })
