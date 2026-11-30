@@ -2002,6 +2002,39 @@ test('a route pushed while the first step is still retrying for its target advan
   expect(leko.step?.id).toBe('second')
 })
 
+test('a step a URL moved to waits its grace for a target a lazily loaded route renders', async () => {
+  clocked()
+  const link = box('link', { left: '100px', top: '100px', width: '120px', height: '40px' })
+  const leko = start([
+    {
+      id: 'link',
+      target: { elements: () => link, interactive: true },
+      awaits: { url: /^\/users\/create$/ },
+    },
+    { id: 'form', target: '#create-form', grace: 1000, message: 'Fill in the form.' },
+  ])
+  await advance()
+  await advance()
+  expect(leko.step?.id).toBe('link')
+
+  history.pushState({}, '', '/users/create')
+  await advance()
+  await advance()
+
+  vi.advanceTimersByTime(300)
+  await Promise.resolve()
+  const form = box('form', { left: '100px', top: '300px', width: '240px', height: '120px' })
+  form.id = 'create-form'
+  await observed()
+  await advance()
+  await advance()
+
+  expect(leko.state).toBe('running')
+  expect(leko.step?.id).toBe('form')
+  expect(holes()).toBe(1)
+  expect(said()).toBe(true)
+})
+
 test("a route pushed from inside the first step's onEnter is dropped and reported as signal-dropped", () => {
   // The presenter listens from the moment the story goes up, so a story's
   // first step is no exception — DESIGN.md, **A URL is a signal the page

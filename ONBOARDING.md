@@ -253,8 +253,9 @@ already cut for it.
 
 `Host.lost` is the one to read the argument for. It is only ever about a step
 that was arriving: a target that is not on the page when its step gets there is
-hunted for 100ms first, and the presenter draws nothing new while that runs, so
-a wait too short to act on never reaches the machine at all.
+hunted for its grace first, 100ms unless the step or the instance says
+otherwise, and the presenter draws nothing new while that runs, so a wait too
+short to act on never reaches the machine at all.
 
 ## The two fields in the machine
 

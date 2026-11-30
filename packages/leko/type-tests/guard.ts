@@ -5,7 +5,8 @@
  * are `never` and fail to compile even when they arrive on an object built
  * somewhere else. `resolve` is refused there by the same mechanism, being a
  * question about which element a target means — DESIGN.md, **Which of several
- * matches a selector means**.
+ * matches a selector means** — and `grace`, being how long that element is
+ * waited for — DESIGN.md, **Target loss & recovery**.
  */
 import type { LekoStep, LekoTargetedStep } from '@annetaan/leko'
 import { assertType, type Equal } from './assert.js'
@@ -59,6 +60,21 @@ const chosenSomewhereElse = { id: 'confirm', resolve: 'visible-first' as const }
 // @ts-expect-error — a rule for several matches does not find a target by
 // travelling through a variable.
 export const structurallyUnresolvable: LekoStep = chosenSomewhereElse
+
+export const patient: LekoStep = { id: 'a', target: '.row', grace: 3000 }
+
+// @ts-expect-error — nothing is looked for, so nothing is waited for.
+export const ungraceful: LekoStep = {
+  id: 'confirm',
+  message: 'Check the totals before going on.',
+  grace: 3000,
+}
+
+// The same structural refusal as below, for `grace?: never`.
+const waitedSomewhereElse = { id: 'confirm', grace: 3000 }
+// @ts-expect-error — a wait for a target does not find one by travelling
+// through a variable.
+export const structurallyUngraceful: LekoStep = waitedSomewhereElse
 
 // Not a fresh literal, so no excess-property check applies: `validate?: never`
 // on the untargeted step is what refuses this one.

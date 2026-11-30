@@ -149,7 +149,7 @@ export type Mode =
        * that could not measure it — so the last question DESIGN.md asks under
        * **And once more as the grace period runs out** can only ever answer
        * "found", and an arrival that fails to measure again arms another
-       * deadline. Every 100ms, for ever, with nothing drawn and nothing
+       * deadline. Once a grace, for ever, with nothing drawn and nothing
        * reported.
        *
        * Here rather than on {@link Pending}, which `gliding` carries too and
@@ -360,7 +360,7 @@ const standingIn = (mode: Mode): Drawn | undefined => {
  * asked for paints to its end, and the `morphed` it reports is ignored because
  * the mode is no longer `drawn`.
  *
- * The hunt hears mutations rather than polling, so the wait stays off the frame
+ * The hunt is heard, never run on a clock, so the wait stays off the frame
  * budget. Only one of these can be running, and that is the type: a `retrying`
  * mode holds one `pending`, and an arrival replaces the whole mode.
  */
@@ -449,7 +449,7 @@ export function reduce(mode: Mode, event: Event): Outcome {
       // The glide goes with everything else, and so does whatever is watching.
       // A deadline still running fires into `idle` and is answered with
       // nothing, so a tour that has been stopped cannot draw itself back onto
-      // the page 100ms later.
+      // the page once its grace is up.
       return { mode: idle, effects: [...leaving(mode), { kind: 'disarm' }, { kind: 'destroy' }] }
 
     // --- what the page answers
@@ -546,7 +546,7 @@ export function reduce(mode: Mode, event: Event): Outcome {
         }
         // Named a target and it is not on the page yet, and the grace starts
         // here. DESIGN.md, **A target that is not on the page when its step
-        // arrives gets a 100ms grace period**.
+        // arrives gets a grace period**.
         return retrying(pending, error, mode.standing, [])
       }
       // **Asked once more before giving up** — DESIGN.md, **And once more as

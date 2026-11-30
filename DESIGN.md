@@ -376,9 +376,10 @@ Four limits are worth saying out loud rather than discovering.
   every target, and **Browser support** quotes no floor that would rule those
   engines out.
 - **A match whose computed `opacity` is still `0` when the retry window runs
-  out is not found.** The wait hears nodes coming and going and nothing else,
-  so a target fading in is seen only by a look: the one on the frame the step
-  is drawn in, and the one taken as the window closes. A step whose target is still arriving belongs after the animation —
+  out is not found.** The wait hears nodes, attributes and text changing, not
+  a transition or an animation running, so a target fading in that way is
+  seen only by a look: the one on the frame the step is drawn in, and the one
+  taken as the window closes. A step whose target is still arriving belongs after the animation —
   **The page is measured when a step is drawn, and not again**.
 - **A match scrolled out of a nested panel still passes
   `'in-viewport-first'`.** What is asked is the viewport, and a match inside a
@@ -516,17 +517,23 @@ reports the event via `reached()`.
 
 ## Target loss & recovery
 
-- **A target that is not on the page when its step arrives gets a 100ms grace period**, during which the target — selector or function — is resolved again on every mutation. The application is mid-render, and that is the whole of what the window is for: a step whose target renders a moment after its `onEnter` returned is drawn as though nothing had happened. The grace counts from the frame the step would have been drawn in — **A step is drawn on the next frame, not inside the call that moved the tour**.
+- **A target that is not on the page when its step arrives gets a grace period**, during which the target — selector or function — is resolved again on every mutation: a node added or removed, any attribute changed, or any text changed, anywhere in the document, `<html>` and `<head>` included. It is 100ms unless the step or the instance names another in `grace`, read the way **Settings, and where they are read from** reads every tiered setting. The application is mid-render, and that is the whole of what the default is for: a step whose target renders a moment after its `onEnter` returned is drawn as though nothing had happened. The grace counts from the frame the step would have been drawn in — **A step is drawn on the next frame, not inside the call that moved the tour**.
+  - **A longer grace is for a route whose code is loaded on demand.** A router pushes the URL at the start of a navigation and fetches the route's code after it, so `awaits: { url }` hands the next step over while a network fetch still stands between the page and its target, and the same goes for a step whose arrival the application follows with its own navigation. Only the host knows its routes are split, so the host says how long one can take. `Infinity` waits for as long as it takes.
+  - **It is an upper bound, never a delay, for a target the observer hears.** The hunt draws the step on the mutation that brings its target, one added, or revealed by an attribute changed on it or any ancestor up to `<html>` (`hidden`, `class`, `style`, the `open` of a `<details>` or a `<dialog>`, or an `aria-expanded`, `data-state` or theme a stylesheet rule reads), or by a `<style>` added or rewritten, so a target that turns up after 50ms is drawn at 50ms whatever the grace says. One revealed in a way the next bullet lists changes no node, no attribute and no text, and is found only by the look as the grace runs out, so it waits the whole grace, and under `Infinity` it is never found. There is no poll for it: a timed resolve would read layout for as long as the grace runs, for ever under `Infinity`, with nothing on the page having changed. The bound stays because a target that never turns up — a misspelt selector — must still end in `target-lost` rather than a tour that hangs.
 - **And once more as the grace period runs out**, before the tour is given up.
-  A mutation is not the only way a target turns up: a style can give it back
-  the box it needs to be found at all, a framework can render it inside a
-  shadow root the observer does not enter, a stylesheet can arrive in the head.
+  A mutation the observer hears is not the only way a target turns up:
+  `showPopover()`; a stylesheet a `<link>` loads after it was added, or one
+  changed through the CSSOM (`insertRule`, `deleteRule`,
+  `adoptedStyleSheets`); a media or container query starting to match; a CSS
+  state such as `:hover`, `:checked` or `:target`; an image or a font that
+  loads; a transition or an animation; a scroll, for `'in-viewport-first'`;
+  and a render inside a shadow root the observer does not enter.
   So the deadline is a bound on the wait rather than the last word on it, and
   the ways in are a batch heard while it runs and one question at the end.
 - If recovery fails, the tour ends with `target-lost`. A function that returns a held element can never recover, because the old node stays disconnected — prefer selectors, or functions that resolve fresh. See `target-not-there-yet.ts`.
 - **An element with no box is not found when the target is resolved**, so a
   step arriving at a hidden target is a step whose target is not there: it
-  waits its 100ms and ends the same way. That is resolution answering, and
+  waits its grace and ends the same way. That is resolution answering, and
   resolution runs on the frame after a hand-over, on an arrival, on a retry
   tick and on a landing — always before the step is drawn.
 - **Whether the target is still there stops being watched once the step is
@@ -661,10 +668,11 @@ not know a tour is running.
 
 ## Settings, and where they are read from
 
-- `padding`, `radius`, `scroll`, `resolve`, `duration` and `easing` are read
-  from the step, then from the instance, then a built-in default —
+- `padding`, `radius`, `scroll`, `resolve`, `grace`, `duration` and `easing`
+  are read from the step, then from the instance, then a built-in default —
   `visible-first` for `resolve`, argued under **Which of several matches a
-  selector means**. `nextLabel`, `closeLabel`, `halo` and `hostChrome` are read
+  selector means**, and 100ms for `grace`, argued under **Target loss &
+  recovery**. `nextLabel`, `closeLabel`, `halo` and `hostChrome` are read
   from the instance alone.
 - The nearer tier that says anything wins, and `??` does the reading rather
   than `||` — a step writing `0` beats an instance writing a number.
@@ -698,9 +706,13 @@ deadline, and a morph is on neither of those — so it paints to its end, and
 what it reports when it gets there is ignored, because the step it was drawing
 is no longer the one on screen.
 
-That leaves a hole standing over the gap, but only for 100ms — a target is
-usually missing because a framework is mid-render, so the ordinary outcome is
-that nobody sees anything at all. Covering the page would make the recovery
+That leaves a hole standing over the gap, for the step's grace — 100ms by
+default, and a target is usually missing because a framework is mid-render, so
+the ordinary outcome is that nobody sees anything at all. A host that lengthens
+the grace for a route that is usually fast and only sometimes slow accepts the
+standing picture for that long, because anything drawn would flash on every
+fast load; one that wants words while it waits writes a waiting step (**A step
+that waits**). Covering the page would make the recovery
 louder than the fault, with nothing to say on it: what the application is doing
 is not something Leko knows.
 
@@ -710,9 +722,10 @@ is not something Leko knows.
   itself.
 - **Every retry belongs to an arrival, so `Host.lost` is only ever about a step
   that was arriving.** Giving up is the whole of what the machine hears: the
-  wait itself is not reported, because a host cannot catch a window that short.
+  wait itself is not reported, because a host cannot catch a window that short,
+  and one that lengthened it already knows it is there.
 - `start()` on a story whose first target has not rendered blocks nothing for
-  those 100ms. The tour has drawn nothing and the page is exactly as it was, so
+  its grace. The tour has drawn nothing and the page is exactly as it was, so
   there is nothing for a stray click to interrupt.
 - A resize that lands while the retry runs puts the standing holes back and
   says nothing, as one during a glide does, and the layers are measured
@@ -768,7 +781,7 @@ the call.** Which order the host writes the two lines in makes no difference.
 - **An update a framework puts off on purpose is not caught.** A transition
   React defers, or a Suspense boundary resolving, lands after any bounded
   count of frames. A step whose target settles then belongs after it, which is
-  a step with `awaits`.
+  a step with `awaits`, or one whose `grace` is long enough to cover it.
 
 ## One gate, and what it refuses
 
@@ -1951,10 +1964,10 @@ places.** Four kinds usually are not:
   instead. Nothing in the code says that.
 - **What was tried and broke.** Code keeps no trace of the version before it,
   so the reason not to go back is nowhere else at all.
-- **A number's reason.** `RETRY` is about six frames because `onEnter` returns
-  synchronously and a render begun by then paints within a frame or so of the
-  one the step would have been drawn in. Without it the constant is a hundred
-  with no argument behind it.
+- **A number's reason.** The `grace` in `DEFAULTS` is about six frames
+  because `onEnter` returns synchronously and a render begun by then paints
+  within a frame or so of the one the step would have been drawn in. Without it
+  the default is a hundred with no argument behind it.
 - **An invariant the types cannot spell**, and only where they cannot.
 
 Everything else goes one of two ways. A fact the code, the types or the names

@@ -467,10 +467,10 @@ export interface LekoTargetedStep extends LekoStepBase {
    * hidden by `visibility` or `opacity: 0` is taken there.
    *
    * **A match whose computed `opacity` is still `0` when the wait runs out is
-   * not found.** The wait hears nodes coming and going and nothing else, so a
-   * target fading in is seen only by a look — the one on the frame the step is
-   * drawn in, and the one taken as the wait ends — and only if the fade has
-   * begun by then.
+   * not found.** The wait hears nodes, attributes and text changing, not a
+   * transition or an animation running, so a target fading in that way is
+   * seen only by a look — the one on the frame the step is drawn in, and the
+   * one taken as the wait ends — and only if the fade has begun by then.
    *
    * Nothing that passes is nothing found, and that is the ordinary missing
    * target: the step waits its moment, resolving again, and ends the tour if
@@ -479,6 +479,36 @@ export interface LekoTargetedStep extends LekoStepBase {
    * matches a selector means**; `which-match.ts` shows all three.
    */
   resolve?: 'first' | 'visible-first' | 'in-viewport-first'
+
+  /**
+   * How long this step's target is waited for when it is not on the page as
+   * the step arrives, in ms. Overrides {@link LekoOptions.grace}, and is `100`
+   * unless one of the two says otherwise.
+   *
+   * **An upper bound, not a delay: the step is drawn the moment its target is
+   * added, or revealed by a node, an attribute or a text changed anywhere in
+   * the document** — `hidden`, `class`, `style`, the `open` of a `<details>`
+   * or a `<dialog>`, an `aria-expanded`, `data-state` or theme on any ancestor
+   * up to `<html>` under a stylesheet rule, a `<style>` added or rewritten.
+   *
+   * **A reveal that changes none of those is seen only as the grace runs out,
+   * and never under `Infinity`:** `showPopover()`; a stylesheet a `<link>`
+   * loads after it was added, or one changed through the CSSOM (`insertRule`,
+   * `deleteRule`, `adoptedStyleSheets`); a media or container query starting
+   * to match; a CSS state such as `:hover`, `:checked` or `:target`; an image
+   * or a font that loads; a transition or an animation; a scroll, for
+   * `'in-viewport-first'`; and a render inside a shadow root. A target that never turns up costs
+   * the whole of it, and the tour then ends with `target-lost`. It is counted
+   * from the frame the step would have been drawn in, and nothing new is drawn
+   * while it runs: the step before stands, without its words.
+   *
+   * The default is for a framework that has not finished rendering. A target
+   * that a route loaded on demand renders can take as long as the network, and
+   * that is the step to say more on. `Infinity` waits for as long as the target
+   * takes, and a step writing `0` beats an instance writing a number. DESIGN.md
+   * argues it under **Target loss & recovery**.
+   */
+  grace?: number
 
   /**
    * Called before advancing on the next control. Returning `false` blocks the
@@ -552,6 +582,8 @@ export interface LekoUntargetedStep extends LekoStepBase {
    * See {@link LekoTargetedStep.resolve}.
    */
   resolve?: never
+  /** Nothing is looked for, so nothing is waited for. See {@link LekoTargetedStep.grace}. */
+  grace?: never
   /** A guard needs a target. See {@link LekoTargetedStep.validate}. */
   validate?: never
   /** The words for a failed guard, and there is no guard. See {@link LekoTargetedStep.error}. */
@@ -686,8 +718,8 @@ export interface LekoWorld {
 
 /**
  * Defaults for every story on the instance. A step may override `padding`,
- * `radius`, `scroll`, `resolve`, `duration` and `easing`: the nearer of the two
- * wins.
+ * `radius`, `scroll`, `resolve`, `grace`, `duration` and `easing`: the nearer
+ * of the two wins.
  *
  * **A story carries no settings** — DESIGN.md argues it under **Settings, and
  * where they are read from**.
@@ -720,6 +752,17 @@ export interface LekoOptions {
    * first match whatever is hidden says `'first'` once, here.
    */
   resolve?: 'first' | 'visible-first' | 'in-viewport-first'
+
+  /**
+   * How long every step's target is waited for when it is not on the page as
+   * the step arrives, in ms. Defaults to `100`, and a step may say its own.
+   *
+   * The whole of what it does is described on {@link LekoTargetedStep.grace}:
+   * an upper bound, so a target that turns up sooner is drawn then. A host
+   * whose routes load their code on demand says how long one can take, once,
+   * here.
+   */
+  grace?: number
 
   /**
    * How long a step-to-step morph runs, in ms. Defaults to `320`, and is
