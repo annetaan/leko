@@ -480,6 +480,17 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
   that awaits and whose opened region has no stop when the words come up,
   nothing opened included, since there is no stop to hand it to. See
   `from-the-keyboard.ts`.
+- Focus at the end: Focus on nothing goes back to where it was when the tour
+  was first drawn. The way out and the last Next leave it on nothing, since
+  the popovers holding them are removed. It happens a microtask after the
+  teardown, for the reason the step boundary's does, and an `onLeave` that
+  moved focus has had the last word by then. Focus anywhere else stays, an
+  opened region's included. A tour drawn with focus on nothing gives nothing
+  back, and nor does an origin that is gone or hidden by then; no stand-in is
+  looked for. It does not scroll the page (**Bringing a target into view**). A
+  story handed on through `next` gives focus back and the successor starts
+  from there; nothing crosses a page load (**A page load ends the story, and
+  hands it on**). See `from-the-keyboard.ts`.
 - Scope: Focus management only. Nothing here advances or modifies tour steps.
 
 ## A failed attempt
