@@ -1721,13 +1721,18 @@ test('a resize re-places the cutout instead of replaying the opening', async () 
 // DESIGN.md, **The ring focus cannot leave**. Engines disagree about focus, so
 // these run in all three rather than in `wiring.test.ts`.
 
-/** Where focus is, named the way a reader would name it. */
+/**
+ * Where focus is, named the way a reader would name it: by its label where it
+ * has one, since a field has no text. Followed down through shadow roots,
+ * where `document.activeElement` stops at the host.
+ */
 const focused = (): string => {
-  const el = document.activeElement as HTMLElement | null
+  let el = document.activeElement
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
   if (!el || el === document.body) return 'nowhere'
   if (el.closest('.leko-message')) return 'the message'
   if (el.closest('.leko-close')) return 'the way out'
-  return el.textContent?.trim() ?? el.tagName.toLowerCase()
+  return el.getAttribute('aria-label') ?? el.textContent?.trim() ?? el.tagName.toLowerCase()
 }
 
 /** Tab `times`, and every place focus landed on the way. */
@@ -1937,6 +1942,72 @@ test('Tab reaches the message before the way out', async () => {
 
   target.focus()
   expect(await tabbing(2)).toEqual(['the message', 'the way out'])
+})
+
+test('a target named by its host puts the field in its shadow root in the ring', async () => {
+  const field = keep(document.createElement('div'))
+  field.dataset['field'] = ''
+  Object.assign(field.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  const input = document.createElement('input')
+  input.setAttribute('aria-label', 'Note')
+  field.attachShadow({ mode: 'open' }).append(input)
+  document.body.append(field)
+  box('elsewhere', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  start([
+    {
+      id: 'write',
+      target: { elements: '[data-field]', interactive: true },
+      message: 'Write a note.',
+    },
+  ])
+  await framed()
+
+  input.focus()
+  expect(await tabbing(3)).toEqual(['the message', 'the way out', 'Note'])
+})
+
+test('an open target inside a shadow root comes before the message', async () => {
+  // Passes with the old sort too: three segments in any order are a rotation of
+  // one ring. `tree order crosses shadow boundaries` in `focus.test.ts` is the
+  // check of the order itself.
+  const host = keep(document.createElement('div'))
+  Object.assign(host.style, { position: 'fixed', left: '100px', top: '100px', margin: '0' })
+  const root = host.attachShadow({ mode: 'open' })
+  root.innerHTML = '<button>inside</button>'
+  document.body.append(host)
+
+  start([
+    {
+      id: 'use',
+      target: { elements: () => root.querySelector('button'), interactive: true },
+      message: 'Press it.',
+    },
+  ])
+  await framed()
+
+  root.querySelector('button')!.focus()
+  expect(await tabbing(3)).toEqual(['the message', 'the way out', 'inside'])
+})
+
+test('a way out renderClose draws inside a shadow root is in the ring', async () => {
+  const target = box('target', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const leave = document.createElement('button')
+  leave.textContent = 'Leave'
+
+  start(
+    [{ id: 'use', target: { elements: () => target, interactive: true }, message: 'Press it.' }],
+    {
+      renderClose: (root, stop) => {
+        leave.addEventListener('click', stop)
+        root.attachShadow({ mode: 'open' }).append(leave)
+      },
+    },
+  )
+  await framed()
+
+  control()!.focus()
+  expect(await tabbing(2)).toEqual(['Leave', 'target'])
 })
 
 test("the way out avoids the corner the host's chrome owns", async () => {
