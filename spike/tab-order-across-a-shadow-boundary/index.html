@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Which order does Tab take across a shadow boundary?</title>
+    <style>
+      :root { color-scheme: light dark; }
+
+      body {
+        margin: 0;
+        padding: 32px;
+        font: 15px/1.6 system-ui, sans-serif;
+      }
+
+      h1 { font-size: 20px; margin: 0 0 8px; }
+      h2 { font-size: 16px; margin: 0 0 6px; }
+      .lede { max-width: 62ch; margin: 0 0 24px; }
+
+      section { margin-bottom: 20px; }
+
+      .row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .host {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        border: 2px dashed rgb(120 120 255);
+        border-radius: 8px;
+        padding: 6px;
+      }
+
+      button { font: inherit; padding: 6px 14px; }
+
+      table { border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+      th, td { text-align: left; vertical-align: top; padding: 4px 14px 4px 0; }
+      code { font-family: ui-monospace, monospace; }
+      .note { max-width: 72ch; color: rgb(128 128 128); }
+      .bad { color: rgb(200 40 40); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <h1>Which order does Tab take across a shadow boundary?</h1>
+
+    <p class="lede">
+      Five fixtures, each a row with a light-DOM button before it and one after
+      it, and shadow roots between the two that the page builds itself. For each
+      row the page works out two orders from the trees it built, flat-tree order
+      and shadow-including tree order, and says which one Tab took.
+    </p>
+
+    <section>
+      <h2>1. A host with <code>tabindex="0"</code> and an open shadow root</h2>
+      <div class="row" data-fixture="1">
+        <button type="button" id="f1-before">1 before</button>
+        <div class="host" tabindex="0" data-host="1 host"></div>
+        <button type="button">1 after</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Two <code>delegatesFocus</code> hosts, without and with <code>tabindex="0"</code></h2>
+      <div class="row" data-fixture="2">
+        <button type="button" id="f2-before">2 before</button>
+        <div class="host" data-host="2 host a"></div>
+        <div class="host" tabindex="0" data-host="2 host b"></div>
+        <button type="button">2 after</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. Light-DOM children slotted out of their order</h2>
+      <div class="row" data-fixture="3">
+        <button type="button" id="f3-before">3 before</button>
+        <div class="host" data-host="3 host">
+          <button type="button" slot="a">3 light a</button>
+          <button type="button" slot="b">3 light b</button>
+        </div>
+        <button type="button">3 after</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. A shadow root inside a shadow root</h2>
+      <div class="row" data-fixture="4">
+        <button type="button" id="f4-before">4 before</button>
+        <div class="host" data-host="4 outer host"></div>
+        <button type="button">4 after</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>5. A closed shadow root</h2>
+      <div class="row" data-fixture="5">
+        <button type="button" id="f5-before">5 before</button>
+        <div class="host" data-host="5 host"></div>
+        <button type="button">5 after</button>
+      </div>
+    </section>
+
+    <table>
+      <thead>
+        <tr>
+          <th></th>
+          <th>Flat tree</th>
+          <th>Shadow-including tree order</th>
+          <th>Order Tab took</th>
+          <th>Verdict</th>
+          <th>Also seen</th>
+        </tr>
+      </thead>
+      <tbody data-readout></tbody>
+    </table>
+
+    <p class="note">
+      Click <code>1 before</code> and hold Tab down. Each row fills once focus
+      reaches its <code>after</code> button. Fixture 2 is judged on its buttons
+      alone, and says beside the verdict whether each host was a stop of its
+      own. Fixture 5 says what a script outside the closed root saw while focus
+      was inside it.
+    </p>
+
+    <script>
+      const labels = new Map()
+      const roots = new Map()
+      const fixtureOf = new Map()
+
+      const label = (el) => labels.get(el)
+
+      function button(text) {
+        const el = document.createElement('button')
+        el.type = 'button'
+        el.textContent = text
+        return el
+      }
+
+      function shadow(host, mode, delegatesFocus, children) {
+        const root = host.attachShadow({ mode, delegatesFocus })
+        root.append(...children)
+        roots.set(host, root)
+        return root
+      }
+
+      const hostIn = (fixture, name) =>
+        document.querySelector(`[data-fixture="${fixture}"] [data-host="${name}"]`)
+
+      shadow(hostIn(1, '1 host'), 'open', false, [button('1 shadow a'), button('1 shadow b')])
+
+      shadow(hostIn(2, '2 host a'), 'open', true, [button('2a shadow a'), button('2a shadow b')])
+      shadow(hostIn(2, '2 host b'), 'open', true, [button('2b shadow a'), button('2b shadow b')])
+
+      {
+        const slotA = document.createElement('slot')
+        slotA.name = 'a'
+        const slotB = document.createElement('slot')
+        slotB.name = 'b'
+        shadow(hostIn(3, '3 host'), 'open', false, [
+          button('3 shadow 1'),
+          slotB,
+          button('3 shadow 2'),
+          slotA,
+          button('3 shadow 3'),
+        ])
+      }
+
+      {
+        const inner = document.createElement('div')
+        inner.className = 'host'
+        inner.dataset.host = '4 inner host'
+        shadow(inner, 'open', false, [button('4 inner a'), button('4 inner b')])
+        shadow(hostIn(4, '4 outer host'), 'open', false, [
+          button('4 outer a'),
+          inner,
+          button('4 outer b'),
+        ])
+      }
+
+      shadow(hostIn(5, '5 host'), 'closed', false, [button('5 shadow a'), button('5 shadow b')])
+
+      const fixtures = [...document.querySelectorAll('[data-fixture]')].map((row) => {
+        const id = Number(row.dataset.fixture)
+        const members = []
+        const collect = (node) => {
+          for (const el of node.children) {
+            if (el instanceof HTMLButtonElement) {
+              labels.set(el, el.textContent)
+              members.push(el)
+            } else if (el.dataset.host) {
+              labels.set(el, el.dataset.host)
+              members.push(el)
+            }
+            if (roots.has(el)) collect(roots.get(el))
+            collect(el)
+          }
+        }
+        collect(row)
+        for (const el of members) fixtureOf.set(el, id)
+        return { id, row, members, seen: [] }
+      })
+
+      const isStopHost = (el) => roots.has(el) && el.getAttribute('tabindex') === '0'
+      const isMember = (el, fixture) => fixture.members.includes(el)
+
+      function flatOrder(fixture) {
+        const out = []
+        const visit = (el) => {
+          if (el instanceof HTMLSlotElement) {
+            for (const assigned of el.assignedElements({ flatten: true })) visit(assigned)
+            return
+          }
+          if (roots.has(el)) {
+            if (isStopHost(el)) out.push(el)
+            for (const child of roots.get(el).children) visit(child)
+            return
+          }
+          if (isMember(el, fixture)) out.push(el)
+          for (const child of el.children) visit(child)
+        }
+        for (const child of fixture.row.children) visit(child)
+        return out
+      }
+
+      function treeOrder(fixture) {
+        const out = []
+        const visit = (el) => {
+          if (roots.has(el)) {
+            if (isStopHost(el)) out.push(el)
+            for (const child of roots.get(el).children) visit(child)
+          } else if (isMember(el, fixture)) {
+            out.push(el)
+          }
+          for (const child of el.children) visit(child)
+        }
+        for (const child of fixture.row.children) visit(child)
+        return out
+      }
+
+      for (const fixture of fixtures) {
+        fixture.flat = flatOrder(fixture)
+        fixture.tree = treeOrder(fixture)
+        fixture.before = fixture.members[0]
+        fixture.after = fixture.members[fixture.members.length - 1]
+      }
+
+      const focusIsInsideShadowOf = (el) => roots.has(el) && roots.get(el).activeElement !== null
+
+      function recordFirstVisit(event) {
+        const el = event.currentTarget
+        if (event.composedPath()[0] !== el || focusIsInsideShadowOf(el)) return
+        const fixture = fixtures.find((f) => f.id === fixtureOf.get(el))
+        if (!fixture.seen.includes(el)) fixture.seen.push(el)
+        report()
+      }
+
+      for (const el of labels.keys()) el.addEventListener('focus', recordFirstVisit)
+
+      const closedHost = hostIn(5, '5 host')
+      let outside = null
+      document.addEventListener(
+        'focusin',
+        (event) => {
+          if (!focusIsInsideShadowOf(closedHost)) return
+          const active = document.activeElement
+          const first = event.composedPath()[0]
+          outside = {
+            shadowRoot: closedHost.shadowRoot === null ? 'null' : 'a ShadowRoot',
+            activeElement: label(active) ?? active.nodeName,
+            composedPath0: label(first) ?? first.nodeName,
+          }
+          report()
+        },
+        true,
+      )
+
+      const fixture2 = fixtures.find((f) => f.id === 2)
+      const hostsOf2 = fixture2.members.filter((el) => roots.has(el))
+      const tabindexSelector = '[tabindex]:not([tabindex="-1"])'
+      const hosts = () =>
+        hostsOf2.map((host) => ({
+          host: label(host),
+          stop: fixture2.seen.includes(host),
+          matchesTabindex: host.matches(tabindexSelector),
+        }))
+
+      const buttonsOnly = (list) => list.filter((el) => el instanceof HTMLButtonElement)
+      const same = (a, b) => a.length === b.length && a.every((el, i) => el === b[i])
+      const names = (list) => list.map(label)
+
+      function verdict(fixture) {
+        if (!fixture.seen.includes(fixture.after)) {
+          return `${fixture.seen.length} of ${fixture.members.length} so far`
+        }
+        const judged = fixture.id === 2 ? buttonsOnly : (list) => list
+        const upToAfter = fixture.seen.slice(0, fixture.seen.indexOf(fixture.after) + 1)
+        const fromBefore = upToAfter.includes(fixture.before)
+          ? upToAfter
+          : [fixture.before, ...upToAfter]
+        const seen = judged(fromBefore)
+        const flat = judged(fixture.flat)
+        const tree = judged(fixture.tree)
+        const isFlat = same(seen, flat)
+        const isTree = same(seen, tree)
+        if (isFlat && isTree) return 'both (they agree here)'
+        if (isFlat) return 'flat tree'
+        if (isTree) return 'shadow-including tree order'
+        return `neither: ${names(seen).join(' → ')}`
+      }
+
+      function alsoSeen(fixture) {
+        if (fixture.id === 2) {
+          return hosts()
+            .map((h) => `${h.host}: ${h.stop ? 'a stop' : 'not a stop'}, matches ${tabindexSelector}: ${h.matchesTabindex}`)
+            .join('; ')
+        }
+        if (fixture.id === 5 && outside) {
+          return `host.shadowRoot: ${outside.shadowRoot}; document.activeElement: ${outside.activeElement}; composedPath()[0]: ${outside.composedPath0}`
+        }
+        return ''
+      }
+
+      const readout = document.querySelector('[data-readout]')
+      const cells = fixtures.map((fixture) => {
+        const row = readout.insertRow()
+        const cell = () => row.insertCell()
+        cell().textContent = String(fixture.id)
+        cell().textContent = names(fixture.flat).join(' → ')
+        cell().textContent = names(fixture.tree).join(' → ')
+        return { seen: cell(), verdict: cell(), also: cell() }
+      })
+
+      function report() {
+        fixtures.forEach((fixture, i) => {
+          const text = verdict(fixture)
+          cells[i].seen.textContent = names(fixture.seen).join(' → ')
+          cells[i].verdict.textContent = text
+          cells[i].verdict.className = text.startsWith('neither') ? 'bad' : ''
+          cells[i].also.textContent = alsoSeen(fixture)
+        })
+      }
+
+      report()
+
+      window.spikeTabOrderShadow = {
+        fixtures: () =>
+          fixtures.map((f) => ({
+            id: f.id,
+            before: f.before.id,
+            presses: f.members.length + 1,
+            flat: names(f.flat),
+            tree: names(f.tree),
+          })),
+        seen: (id) => names(fixtures.find((f) => f.id === id).seen),
+        verdict: (id) => verdict(fixtures.find((f) => f.id === id)),
+        hosts,
+        outside: () => outside,
+        reset: () => {
+          for (const fixture of fixtures) fixture.seen.length = 0
+          outside = null
+          report()
+        },
+      }
+    </script>
+  </body>
+</html>
