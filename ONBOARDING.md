@@ -391,6 +391,7 @@ of the listeners advances a step.
 | `focus.ts` constructor | `keydown` and `focusin`, both capturing. They keep Tab inside the ring, the `focusin` clears focus the ring owes, and neither moves a step |
 | `message.ts` `press` | A `click` on the next control. Reports `Host.next` |
 | `close.ts` `press` | A `click` on the control that ends the tour. Reports `Host.close` |
+| `presenter.ts` `showClose` | A `keydown` on the message and on the way out. Escape outside a composition reports `Host.close` and goes no further into the page |
 | `presenter.ts` `watchNavigation` | `currententrychange`, or `popstate` and `hashchange` where the Navigation API is missing. Reports `Host.navigated` |
 | `presenter.ts` `watchNavigation` | `pagehide`, reporting `Host.unloading`, and `pageshow`, calling `forget()`. Neither moves a step — DESIGN.md, **A page load ends the story, and hands it on** |
 | `follow.ts` | A passive `scroll` per port, waking the frame loop that corrects a sticky target's hole. DESIGN.md, **A sticky target's hole is corrected on a frame loop, and that is the only exception to the ban** |
