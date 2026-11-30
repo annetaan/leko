@@ -176,6 +176,12 @@ export class DomPresenter implements Presenter<LekoWorld> {
    */
   private ring: FocusRing | undefined
   private onViewportChange: (() => void) | undefined
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || event.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.host.close()
+  }
   /** Set by {@link watchNavigation}, cleared by {@link stopNavigation}. */
   private onNavigate: (() => void) | undefined
   /** Set by {@link watchNavigation}, cleared by {@link stopNavigation}. */
@@ -781,7 +787,8 @@ export class DomPresenter implements Presenter<LekoWorld> {
    * the decision.
    *
    * The message is made with it and mounted first, so the way out paints above
-   * it — DESIGN.md, **The way out**.
+   * it, and Escape on either means what the way out means — DESIGN.md, **The
+   * way out**.
    */
   private showClose(cutouts: readonly Rect[]): { message: Message; close: Close } {
     if (!this.popovers) {
@@ -792,6 +799,8 @@ export class DomPresenter implements Presenter<LekoWorld> {
         this.options.closeLabel,
         this.options.renderClose,
       )
+      message.element.addEventListener('keydown', this.onKeyDown)
+      close.element.addEventListener('keydown', this.onKeyDown)
       this.popovers = { message, close }
     }
     this.popovers.close.place(cutouts)

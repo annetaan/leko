@@ -2290,6 +2290,128 @@ test('a start() from the focus handler of the element focus goes back to is acte
   expect(messageBox().textContent).toContain('Again.')
 })
 
+const escaping = async (from: HTMLElement): Promise<void> => {
+  from.focus()
+  await userEvent.keyboard('{Escape}')
+  await framed()
+}
+
+test('Escape on the next control ends the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await escaping(control()!)
+
+  expect(leko.state).toBe('idle')
+  expect(scrim()).toBeNull()
+})
+
+test('Escape on the way out ends the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await escaping(closer()!.querySelector('button')!)
+
+  expect(leko.state).toBe('idle')
+  expect(scrim()).toBeNull()
+})
+
+test('Escape on a way out drawn by renderClose ends the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+  const leave = document.createElement('button')
+  leave.textContent = 'Leave'
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }], {
+    renderClose: (root, stop) => {
+      leave.addEventListener('click', stop)
+      root.append(leave)
+    },
+  })
+  await framed()
+  await escaping(leave)
+
+  expect(leko.state).toBe('idle')
+  expect(scrim()).toBeNull()
+})
+
+test('Escape gives focus back to where it was', async () => {
+  const origin = box('origin', { left: '100px', top: '100px', width: '160px', height: '48px' })
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  origin.focus()
+  start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  await escaping(closer()!.querySelector('button')!)
+
+  expect(scrim()).toBeNull()
+  expect(focused()).toBe('origin')
+})
+
+test('Escape inside an opened region does not end the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([
+    { id: 'use', target: { elements: () => target, interactive: true }, message: 'Press it.' },
+  ])
+  await framed()
+  await escaping(target)
+
+  expect(leko.state).toBe('running')
+  expect(scrim()).not.toBeNull()
+})
+
+test('Escape with focus on nothing does not end the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  ;(document.activeElement as HTMLElement | null)?.blur()
+  expect(focused()).toBe('nowhere')
+  await userEvent.keyboard('{Escape}')
+  await framed()
+
+  expect(leko.state).toBe('running')
+  expect(scrim()).not.toBeNull()
+})
+
+test('Escape during a composition on the way out does not end the tour', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  const button = closer()!.querySelector('button')!
+  button.focus()
+  button.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
+  )
+  await framed()
+
+  expect(leko.state).toBe('running')
+  expect(scrim()).not.toBeNull()
+})
+
+test('Escape that ends the tour does not reach the page', async () => {
+  const target = box('target', { left: '100px', top: '400px', width: '160px', height: '48px' })
+  const heard: string[] = []
+  const hear = (event: KeyboardEvent): void => {
+    heard.push(event.key)
+  }
+
+  const leko = start([{ id: 'look', target: () => target, message: 'Read this.' }])
+  await framed()
+  document.addEventListener('keydown', hear)
+  try {
+    await escaping(closer()!.querySelector('button')!)
+  } finally {
+    document.removeEventListener('keydown', hear)
+  }
+
+  expect(leko.state).toBe('idle')
+  expect(heard).not.toContain('Escape')
+})
+
 test('a target named by its host puts the field in its shadow root in the ring', async () => {
   const field = keep(document.createElement('div'))
   field.dataset['field'] = ''

@@ -9,7 +9,9 @@ const story = {
     {
       id: 'heading',
       target: '[data-note-heading]',
-      message: 'Started from the keyboard, focus is on Next. Press Enter to go on.',
+      message:
+        'Started from the keyboard, focus is on Next. Press Enter to go on, ' +
+        'or Escape to end the tour instead.',
     },
     {
       id: 'form',
@@ -21,15 +23,16 @@ const story = {
       target: { elements: '[data-note-form]', interactive: true },
       message:
         'Write a note. Save is enabled once there is one, and Tab reaches it ' +
-        'although it was disabled when this step was drawn.',
+        'although it was disabled when this step was drawn. Escape in the ' +
+        'field is the page’s and the tour stays; Escape on the way out ends it.',
       awaits: 'changes-saved',
     },
     {
       id: 'done',
       target: '[data-note-heading]',
       message:
-        'Saved. Press Enter to end the tour, and focus goes back to the button ' +
-        'that started it.',
+        'Saved. Press Enter or Escape to end the tour, and focus goes back to ' +
+        'the button that started it either way.',
     },
   ],
 } satisfies LekoStory
@@ -42,7 +45,8 @@ export const fromTheKeyboard: Case = {
     'A tour started from the keyboard lands on the step’s next control, and so ' +
     'does every Next. A control the application enables after the step is ' +
     'drawn is reached with Tab. When the tour ends, by the last Next or by ' +
-    'the way out, focus is back on the button that started it.',
+    'the way out, focus is back on the button that started it. Escape on ' +
+    'Leko’s own controls ends the tour, and Escape in the opened field does not.',
 
   mount(root, leko) {
     const panel = html(`
