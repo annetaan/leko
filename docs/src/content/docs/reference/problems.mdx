@@ -132,9 +132,12 @@ A step's target was not on the page when it was wanted, by one of two roads.
 - An arrival. The first element of the step's first region is looked for once
   the step's `onEnter` has returned, and again where a glide into view stops.
   An element with no box is not found, and neither is one the step's `resolve`
-  rule passes over. When nothing is found it is looked for again on every DOM
-  mutation for 100 ms, and once more as that time runs out, and then the tour
-  is given up.
+  rule passes over. When nothing is found it is looked for again on every node,
+  attribute or text changed in the document, for the step's
+  [`grace`](../story-and-step/#grace), 100 ms unless the step or the instance
+  says otherwise, and once more as it runs out, and then the tour is given up.
+  A target revealed in a way no change reports, such as a stylesheet loading,
+  waits the whole grace, and the full list is under `grace`.
 - A press on the next control of a step that declares `validate` and no
   `awaits`. The target is looked for afresh to hand `validate` its element, and
   a target gone by then ends the tour on the press, with no time to turn up.

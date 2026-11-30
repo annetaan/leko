@@ -71,6 +71,7 @@ export const groups: Group[] = [
         label: 'A target that has not turned up yet',
         line:
           'One story whose row turns up in time and is drawn as though nothing happened, ' +
+          'one whose row takes a second and a half and a longer grace, ' +
           'and one whose target never turns up, so the tour stops and says so.',
       },
     ],

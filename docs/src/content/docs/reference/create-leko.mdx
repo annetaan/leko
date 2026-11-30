@@ -39,6 +39,7 @@ carries no settings at all —
 | `radius`       | `number`                          | `8`                         | `radius`   |
 | `scroll`       | `boolean \| 'direct' \| 'staged'` | `false`                     | `scroll`   |
 | `resolve`      | string union                      | `'visible-first'`           | `resolve`  |
+| `grace`        | `number`                          | `100`                       | `grace`    |
 | `duration`     | `number`                          | `320`                       | `duration` |
 | `easing`       | `(t: number) => number`           | `cubicBezier(0.2, 0, 0, 1)` | `easing`   |
 | `halo`         | `'return' \| 'follow'`            | `'return'`                  | —          |
@@ -97,6 +98,22 @@ the copy it wants first. `'in-viewport-first'` and `scroll` do not combine: the
 rule is asked before the glide, so a match off screen is never found and the
 tour ends with `target-lost`. Ask for one or the other —
 [Which of several matches a selector means](https://github.com/annetaan/leko/blob/main/DESIGN.md#which-of-several-matches-a-selector-means).
+
+### grace
+
+How long every step's target is waited for when it is not on the page as the
+step arrives, in ms. A step may say its own.
+
+It is an upper bound: a target that turns up sooner is drawn then. What the
+wait hears, and what it sees only as it runs out, is under the step's
+[`grace`](../story-and-step/#grace). A host whose routes load their code on
+demand says how long one can take, once, here.
+
+```ts
+import { createLeko } from '@annetaan/leko'
+
+export const leko = createLeko({ grace: 3000 })
+```
 
 ### duration
 

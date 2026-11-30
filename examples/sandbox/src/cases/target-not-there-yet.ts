@@ -42,6 +42,35 @@ const arrivesLate = {
   ],
 } satisfies LekoStory
 
+const arrivesAfterALoad = {
+  id: 'arrives-after-a-load',
+  steps: [
+    {
+      id: 'heading',
+      target: '[data-heading]',
+      message:
+        'Press Next, and the row this panel holds goes away for a second and ' +
+        'a half, the way a route whose code is still loading has nothing to show yet.',
+    },
+    {
+      id: 'notice-after-a-load',
+      onEnter: () => {
+        const row = document.querySelector('[data-notice]')
+        if (!row) return
+        const gap = document.createComment('loading')
+        row.replaceWith(gap)
+        setTimeout(() => gap.replaceWith(row), 1500)
+      },
+      target: { elements: '[data-notice]', interactive: true },
+      grace: 3000,
+      message:
+        'The row came back a second and a half late, as a route’s code would, ' +
+        'and this step was drawn the moment it did, not when its grace of three ' +
+        'seconds ran out.',
+    },
+  ],
+} satisfies LekoStory
+
 const neverArrives = {
   id: 'never-arrives',
   steps: [
@@ -59,11 +88,13 @@ export const targetNotThereYet: Case = {
   id: 'target-not-there-yet',
   title: 'A target that has not turned up yet',
   proves:
-    'A step arriving at a target the page does not have yet is given 100ms, ' +
-    'and nothing at all is drawn while it waits. Rendered inside that window ' +
-    'and the step is drawn as though nothing had happened; never rendered and ' +
-    'the tour stops with target-lost. And that is the whole of it: once the ' +
-    'step is drawn, taking the target away again does nothing.',
+    'A step arriving at a target the page does not have yet is given 100ms ' +
+    'by default, and nothing at all is drawn while it waits. Rendered inside ' +
+    'that window and the step is drawn as though nothing had happened; never ' +
+    'rendered and the tour stops with target-lost. A step may wait longer, up ' +
+    'to its grace, and is drawn the moment its target turns up rather than ' +
+    'when the grace runs out. And that is the whole of it: once the step is ' +
+    'drawn, taking the target away again does nothing.',
 
   mount(root) {
     // The one control that has to work during the tour is inside the notice,
@@ -72,7 +103,7 @@ export const targetNotThereYet: Case = {
     // panel, for once no tour is running.
     const panel = html(`
       <div class="panel">
-        <h2>Notifications</h2>
+        <h2 data-heading>Notifications</h2>
         <div class="notice" data-notice>
           <span>Your export is ready.</span>
           <button type="button" data-dismiss>Dismiss</button>
@@ -104,9 +135,21 @@ export const targetNotThereYet: Case = {
           <strong>Put the notice back</strong>.
         </p>
         <p class="hint">
+          <strong>A wait as long as a load.</strong>
+          <code>start('arrives-after-a-load')</code> and press
+          <strong>Next</strong>: the second step takes this row away for 1500ms,
+          the time a route whose code is loaded on demand can take to render, and
+          gives itself a <code>grace</code> of 3000ms. The heading’s hole stands,
+          without its words, until the row is back, and the step is drawn then,
+          not when the three seconds run out. Press <strong>End tour</strong>
+          during the wait and the tour ends there, with nothing reported after
+          it. Resize the window during the wait and the standing hole is put
+          back where the heading is.
+        </p>
+        <p class="hint">
           <strong>And when it never turns up.</strong>
           <code>start('never-arrives')</code> points at a selector nothing on
-          this page matches. Nothing is drawn, 100ms goes by, and the footer
+          this page matches. Nothing is drawn, the default 100ms goes by, and the footer
           says its target never turned up.
         </p>
       </div>
@@ -137,5 +180,5 @@ export const targetNotThereYet: Case = {
     }
   },
 
-  stories: [arrivesLate, neverArrives],
+  stories: [arrivesLate, arrivesAfterALoad, neverArrives],
 }
