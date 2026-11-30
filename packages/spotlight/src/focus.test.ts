@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest'
 
-import { debt, ends, neighbour, treeOrder } from './focus.js'
+import { debt, ends, giveBackTo, neighbour, treeOrder } from './focus.js'
 
-// `neighbour` and `debt` take plain values. `ends` and `treeOrder` need a page and are
-// driven through one below. The listeners and `.focus()` are driven through a
-// real page in all three browsers by `leko.test.ts`.
+// `neighbour` and `debt` take plain values. `ends`, `treeOrder` and
+// `giveBackTo` need a page and are driven through one below. The listeners and
+// `.focus()` are driven through a real page in all three browsers by
+// `leko.test.ts`.
 
 test('forward walks the ring and wraps at the end', () => {
   expect(neighbour([true, true, true], 0, false)).toBe(1)
@@ -76,8 +77,8 @@ test('focus on nothing that the ring never had owes nothing', () => {
   expect(debt('nowhere', false, false)).toEqual({ blur: false, owed: false })
 })
 
-// `ends` and `treeOrder` need a page, so these run in the browser project with
-// the rest.
+// `ends`, `treeOrder` and `giveBackTo` need a page, so these run in the browser
+// project with the rest.
 
 const mounted: HTMLElement[] = []
 const mount = (html: string): HTMLElement => {
@@ -240,4 +241,30 @@ test('tree order crosses shadow boundaries', () => {
   expect([other, light, inner, h!].toSorted(treeOrder)).toEqual([h, inner, light, other])
   expect(treeOrder(inner, inner)).toBe(0)
   for (const el of mounted.splice(0)) el.remove()
+})
+
+test('focus goes back to where it was when it is on nothing', () => {
+  const button = mount('<button>origin</button>').querySelector('button')!
+  expect(giveBackTo(button, 'nowhere')).toBe(button)
+  for (const el of mounted.splice(0)) el.remove()
+})
+
+test('focus somewhere is left where it is', () => {
+  const button = mount('<button>origin</button>').querySelector('button')!
+  expect(giveBackTo(button, 'ring')).toBeUndefined()
+  expect(giveBackTo(button, 'outside')).toBeUndefined()
+  for (const el of mounted.splice(0)) el.remove()
+})
+
+test('an origin that is gone or hidden is not given focus', () => {
+  const host = mount('<button id="gone">gone</button><button style="display:none">hidden</button>')
+  const [gone, hidden] = [...host.querySelectorAll('button')]
+  gone!.remove()
+  expect(giveBackTo(gone, 'nowhere')).toBeUndefined()
+  expect(giveBackTo(hidden, 'nowhere')).toBeUndefined()
+  for (const el of mounted.splice(0)) el.remove()
+})
+
+test('a tour begun with focus on nothing gives nothing back', () => {
+  expect(giveBackTo(undefined, 'nowhere')).toBeUndefined()
 })

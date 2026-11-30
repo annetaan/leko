@@ -24,6 +24,13 @@ const story = {
         'although it was disabled when this step was drawn.',
       awaits: 'changes-saved',
     },
+    {
+      id: 'done',
+      target: '[data-note-heading]',
+      message:
+        'Saved. Press Enter to end the tour, and focus goes back to the button ' +
+        'that started it.',
+    },
   ],
 } satisfies LekoStory
 // #endregion
@@ -34,7 +41,8 @@ export const fromTheKeyboard: Case = {
   proves:
     'A tour started from the keyboard lands on the step’s next control, and so ' +
     'does every Next. A control the application enables after the step is ' +
-    'drawn is reached with Tab.',
+    'drawn is reached with Tab. When the tour ends, by the last Next or by ' +
+    'the way out, focus is back on the button that started it.',
 
   mount(root, leko) {
     const panel = html(`

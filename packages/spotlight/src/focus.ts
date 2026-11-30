@@ -102,6 +102,16 @@ export function debt(
   return { blur: false, owed: owed || inside }
 }
 
+/**
+ * Where focus goes when the tour ends, or `undefined` where it stays.
+ *
+ * Reads computed style, like {@link ends}, so a removed or hidden origin is
+ * given nothing.
+ */
+export function giveBackTo(origin: Stop | undefined, now: Place): Stop | undefined {
+  return now === 'nowhere' && origin !== undefined && reachable(origin) ? origin : undefined
+}
+
 const hosts = (node: Node): Node[] => {
   const nodes = [node]
   for (let root = node.getRootNode(); root instanceof ShadowRoot;) {
@@ -229,6 +239,10 @@ const focusNow = (segments: readonly Segment[]): { place: Place; el?: Stop } => 
  * and hands focus it took away to the home a {@link set} names. DESIGN.md
  * says when under **The ring focus cannot leave**.
  *
+ * **At the end it gives focus back** to where it was when the ring was made,
+ * where Leko left it on nothing. DESIGN.md says when under **The ring focus
+ * cannot leave**.
+ *
  * **It is a net rather than a promise.** A positive `tabindex` in the host page,
  * an `iframe` inside a segment, or a host moving focus on its own can all put
  * focus somewhere this did not plan for. What happens then is one bounce back
@@ -278,6 +292,7 @@ export class FocusRing {
   private inside = false
   /** The home of the settle that is queued, or `undefined` while none is. */
   private settling: readonly Element[] | undefined
+  private readonly origin = focusNow([]).el
 
   constructor() {
     document.addEventListener('keydown', this.onKeyDown, true)
@@ -433,5 +448,8 @@ export class FocusRing {
     this.settling = undefined
     this.owed = false
     this.inside = false
+    queueMicrotask(() =>
+      giveBackTo(this.origin, focusNow([]).place)?.focus({ preventScroll: true }),
+    )
   }
 }
