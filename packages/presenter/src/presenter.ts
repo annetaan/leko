@@ -731,8 +731,6 @@ export class DomPresenter implements Presenter<LekoWorld> {
       // hang it off, which is what makes the box dock instead.
       inner && holes?.length ? (side) => inner.anchorTo(side) : undefined,
     )
-    // Last, so the next control is showing by the time the ring is asked
-    // whether the message is a stop.
     this.showRing(holes)
   }
 
@@ -801,12 +799,10 @@ export class DomPresenter implements Presenter<LekoWorld> {
   }
 
   /**
-   * Say what Tab may reach, now — called wherever the chrome or the step
-   * changes, because every one of those moves a stop.
+   * Say what Tab may reach — called wherever the chrome or the step changes.
    *
-   * The message goes in whether or not it is showing. A hidden one has nothing
-   * Tab would land on, so `FocusRing` drops it, and a step with no next control
-   * on its message drops out the same way.
+   * The message goes in whether or not it has a stop right now, and the ring
+   * asks the page when Tab is pressed, as `FocusRing.set` says.
    */
   private showRing(holes: Hole[] | null): void {
     this.ring ??= new FocusRing()

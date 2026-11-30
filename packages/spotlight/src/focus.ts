@@ -50,9 +50,9 @@ type Stop = HTMLElement | SVGElement
  * in the tree (`Message.hide`). Without it the message's control counts as a
  * stop during a morph, and a redirect into it goes nowhere. `opacityProperty`
  * is left out: Tab still lands on something at opacity 0, and the message
- * fades in from 0, so the ring built as it appears would leave it out. An
- * engine whose method predates the option ignores it, as under **Which of
- * several matches a selector means** in DESIGN.md.
+ * fades in from 0, so a Tab pressed while it fades in would step over its
+ * control. An engine whose method predates the option ignores it, as under
+ * **Which of several matches a selector means** in DESIGN.md.
  */
 const reachable = (el: Stop): boolean => {
   if (el.checkVisibility) return el.checkVisibility({ visibilityProperty: true })
@@ -63,16 +63,25 @@ const reachable = (el: Stop): boolean => {
 /**
  * Where a redirect lands, as an index into the ring.
  *
- * Pure, and the only decision this file makes. `from` is the segment focus was
- * last in, or `-1` where it was nowhere: a tour that has just been drawn, or a
- * host that moved focus itself. Forward from nowhere is the first segment and
- * backward from nowhere is the last, which is what a ring with no history
- * should do in each direction.
+ * Pure, and the only decision this file makes. `open` has one entry per
+ * segment, saying whether it has a stop right now, and a segment without one is
+ * stepped over. The answer is `-1` where no segment has a stop, and `from` itself
+ * where it is the only one that does.
+ *
+ * `from` is the segment focus was last in, or `-1` where it was nowhere: a tour
+ * that has just been drawn, or a host that moved focus itself. Forward from
+ * nowhere is the first segment with a stop and backward from nowhere is the
+ * last, which is what a ring with no history should do in each direction.
  */
-export function neighbour(count: number, from: number, backward: boolean): number {
-  if (count <= 0) return -1
-  if (from < 0) return backward ? count - 1 : 0
-  return (from + (backward ? -1 : 1) + count) % count
+export function neighbour(open: readonly boolean[], from: number, backward: boolean): number {
+  const count = open.length
+  const step = backward ? -1 : 1
+  const start = from < 0 ? (backward ? count - 1 : 0) : from + step
+  for (let i = 0; i < count; i += 1) {
+    const at = (((start + i * step) % count) + count) % count
+    if (open[at]) return at
+  }
+  return -1
 }
 
 /**
@@ -103,8 +112,6 @@ export function ends(roots: readonly Element[]): { first: Stop; last: Stop } | u
 
 interface Segment {
   readonly roots: readonly Element[]
-  readonly first: Stop
-  readonly last: Stop
 }
 
 /**
@@ -183,25 +190,27 @@ export class FocusRing {
   /**
    * The ring, in whatever order it is handed over.
    *
-   * Segments with nothing to focus in them drop out here rather than at every
-   * redirect: a step with no next control on its message is a message that is
-   * not a stop at all.
+   * Every segment with a root is kept, including one with nothing to focus in
+   * it right now. Its stops are read from the page at each redirect rather than
+   * here, so a control the application enables after the step is drawn is
+   * reached.
    *
-   * **The rest are sorted into document order**, which is the order Tab takes
-   * them. The top layer changes what paints over what and nothing about
+   * **They are sorted into document order** by their first roots, which is the
+   * order Tab takes them. The top layer changes what paints over what and nothing about
    * sequential focus navigation, so a popover is still reached where it sits in
    * the tree (`spike/tab-order-in-the-top-layer/`). A ring that disagreed with
    * the browser would answer a step out of it by sending focus to a segment
    * Tab had just come from, and the two would trade the same pair for ever.
    */
   set(ring: readonly (readonly Element[])[]): void {
-    this.segments = ring.flatMap((roots) => {
-      const found = ends(roots)
-      return found ? [{ roots, ...found }] : []
-    })
-    this.segments.sort((a, b) =>
-      a.first.compareDocumentPosition(b.first) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-    )
+    this.segments = ring
+      .filter((roots) => roots.length > 0)
+      .map((roots) => ({ roots }))
+      .toSorted((a, b) =>
+        a.roots[0]!.compareDocumentPosition(b.roots[0]!) & Node.DOCUMENT_POSITION_FOLLOWING
+          ? -1
+          : 1,
+      )
     // The tour moved, so where focus was last is about a ring that is gone.
     this.at = -1
     if (this.segments.length === 0) {
@@ -223,7 +232,8 @@ export class FocusRing {
    * somewhere, and moving it on from there means it arrived. A blocked field
    * would be focused for the length of a turn and announced for it. Tab from
    * the edge of a segment is the one case where the whole answer is known
-   * before the browser acts, so it is taken here instead.
+   * before the browser acts, so it is taken here instead. The edge, and the
+   * stop on the other side of the gap, are read from the page at the key press.
    *
    * **Only at an edge.** Inside a segment this does nothing at all, and the
    * browser walks the stops it always walked. That is what keeps this file from
@@ -232,14 +242,17 @@ export class FocusRing {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Tab') return
     this.backward = event.shiftKey
-    const el = active()
-    if (!el || this.segments.length === 0) return
-    const here = this.segments.findIndex((s) => s.first === el || s.last === el)
+    if (this.segments.length === 0) return
+    const path = event.composedPath()
+    const here = this.segments.findIndex((segment) => segment.roots.some((r) => path.includes(r)))
     const segment = this.segments[here]
     if (!segment) return
+    const own = ends(segment.roots)
+    const el = active()
     // A segment of one is both its own edges, and leaves in either direction.
-    if (!(this.backward ? segment.first === el : segment.last === el)) return
-    const to = this.segments[neighbour(this.segments.length, here, this.backward)]
+    if (!own || el !== (this.backward ? own.first : own.last)) return
+    const found = this.segments.map((s) => ends(s.roots))
+    const to = found[neighbour(found.map(Boolean), here, this.backward)]
     if (!to) return
     event.preventDefault()
     ;(this.backward ? to.last : to.first).focus()
@@ -264,7 +277,8 @@ export class FocusRing {
     queueMicrotask(() => {
       this.bouncing = false
     })
-    const to = this.segments[neighbour(this.segments.length, this.at, this.backward)]
+    const found = this.segments.map((s) => ends(s.roots))
+    const to = found[neighbour(found.map(Boolean), this.at, this.backward)]
     if (!to) return
     // The end focus was heading towards. Going forward it is the start of the
     // next segment, and going backward it is the end of the one before.

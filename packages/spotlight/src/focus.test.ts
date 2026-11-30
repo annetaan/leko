@@ -2,39 +2,56 @@ import { expect, test } from 'vitest'
 
 import { ends, neighbour } from './focus.js'
 
-// `neighbour` is the only decision `focus.ts` makes, and it takes numbers. The
-// rest of that file is listeners and `.focus()`, which `wiring.test.ts` drives
-// through a real page in a real browser.
+// `neighbour` is the only decision `focus.ts` makes, and it takes plain values.
+// The rest of that file is listeners and `.focus()`, which `leko.test.ts` drives
+// through a real page in all three browsers.
 
 test('forward walks the ring and wraps at the end', () => {
-  expect(neighbour(3, 0, false)).toBe(1)
-  expect(neighbour(3, 1, false)).toBe(2)
-  expect(neighbour(3, 2, false)).toBe(0)
+  expect(neighbour([true, true, true], 0, false)).toBe(1)
+  expect(neighbour([true, true, true], 1, false)).toBe(2)
+  expect(neighbour([true, true, true], 2, false)).toBe(0)
 })
 
 test('backward walks it the other way and wraps at the start', () => {
-  expect(neighbour(3, 2, true)).toBe(1)
-  expect(neighbour(3, 1, true)).toBe(0)
-  expect(neighbour(3, 0, true)).toBe(2)
+  expect(neighbour([true, true, true], 2, true)).toBe(1)
+  expect(neighbour([true, true, true], 1, true)).toBe(0)
+  expect(neighbour([true, true, true], 0, true)).toBe(2)
 })
 
 test('a ring of one sends focus back where it was', () => {
   // A step with no next control and no open region: the way out, alone. Tab
   // has nowhere else to be, which is the truth of that moment.
-  expect(neighbour(1, 0, false)).toBe(0)
-  expect(neighbour(1, 0, true)).toBe(0)
+  expect(neighbour([true], 0, false)).toBe(0)
+  expect(neighbour([true], 0, true)).toBe(0)
 })
 
 test('from nowhere, each direction lands on the end it was heading for', () => {
   // `focus.ts` says when `from` is `-1`. There is no segment to be the neighbour
   // of, so the ring is entered at the end that direction would have reached.
-  expect(neighbour(3, -1, false)).toBe(0)
-  expect(neighbour(3, -1, true)).toBe(2)
+  expect(neighbour([true, true, true], -1, false)).toBe(0)
+  expect(neighbour([true, true, true], -1, true)).toBe(2)
 })
 
 test('an empty ring has nowhere to send anything', () => {
-  expect(neighbour(0, -1, false)).toBe(-1)
-  expect(neighbour(0, 2, true)).toBe(-1)
+  expect(neighbour([], -1, false)).toBe(-1)
+  expect(neighbour([], 2, true)).toBe(-1)
+})
+
+test('a segment with no stop right now is stepped over', () => {
+  expect(neighbour([true, false, true], 0, false)).toBe(2)
+  expect(neighbour([true, false, true], 2, true)).toBe(0)
+  expect(neighbour([true, false, true], 2, false)).toBe(0)
+  expect(neighbour([false, true, false], 1, false)).toBe(1)
+})
+
+test('from nowhere, the first segment with a stop in that direction', () => {
+  expect(neighbour([false, true, true, false], -1, false)).toBe(1)
+  expect(neighbour([false, true, true, false], -1, true)).toBe(2)
+})
+
+test('a ring with no stop anywhere has nowhere to send anything', () => {
+  expect(neighbour([false, false], 0, false)).toBe(-1)
+  expect(neighbour([false, false], -1, true)).toBe(-1)
 })
 
 // `ends` needs a page, so these run in the browser project with the rest.
