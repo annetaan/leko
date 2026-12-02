@@ -1,5 +1,6 @@
 import { type Corner, cornerRect, freeCorner, type Rect } from './geometry.js'
 import { layoutViewport } from './surface.js'
+import { chrome } from './chrome.js'
 
 /** How far in from the viewport edges the control sits. */
 const GAP = 16
@@ -41,7 +42,7 @@ export class Close {
     label: string = LABEL,
     render?: (root: HTMLElement, stop: () => void) => (() => void) | void,
   ) {
-    const el = document.createElement('div')
+    const el = chrome(document.createElement('div'))
     el.className = 'leko-close'
     Object.assign(el.style, {
       position: 'fixed',

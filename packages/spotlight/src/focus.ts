@@ -1,3 +1,5 @@
+import { chrome } from './chrome.js'
+
 /**
  * The ring focus cannot leave while a tour is drawn.
  *
@@ -172,7 +174,7 @@ export class FocusRing {
   }
 
   private static sentinel(): HTMLElement {
-    const el = document.createElement('div')
+    const el = chrome(document.createElement('div'))
     el.className = 'leko-edge'
     el.tabIndex = 0
     el.setAttribute('aria-hidden', 'true')

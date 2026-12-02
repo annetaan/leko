@@ -2435,6 +2435,40 @@ test('a grace of Infinity waits for as long as the target takes', async () => {
   drawnAt(leko, await arrive())
 })
 
+test('a hunt standing behind a sticky hole reads no layout while the page scrolls', async () => {
+  const bar = stickyBar()
+  window.scrollTo(0, 0)
+  sheet('#late { display: none }')
+  const late = box('late', at('300px'))
+  late.id = 'late'
+  const leko = start([
+    { id: 'one', target: { elements: () => bar, interactive: true }, awaits: 'moved' },
+    { id: 'then', target: '#late', grace: Infinity, message: 'Late.' },
+  ])
+  await framed()
+  leko.reached('moved')
+  await framed()
+  await framed()
+  expect(leko.step?.id).toBe('then')
+  expect(said()).toBe(false)
+
+  let reads = 0
+  const original = Element.prototype.getClientRects
+  const spy = vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (
+    this: Element,
+  ) {
+    if (this === late) reads++
+    return original.call(this)
+  })
+  onTestFinished(() => spy.mockRestore())
+  for (let y = 200; y <= 900; y += 20) {
+    window.scrollTo(0, y)
+    await frame()
+  }
+  window.scrollTo(0, 0)
+  expect(reads).toBe(0)
+})
+
 test('a press on the step being left, before the frame, does not reach the step it moved to', async () => {
   const one = box('one', at('100px'))
   const two = box('two', at('200px'))

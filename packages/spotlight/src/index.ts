@@ -23,6 +23,7 @@ export {
   union,
 } from './geometry.js'
 export { type ResolveMode, resolveTarget, resolveTargets } from './target.js'
+export { isChrome } from './chrome.js'
 export { Close } from './close.js'
 export { FocusRing } from './focus.js'
 export { Message, type MessageContent } from './message.js'

@@ -7,6 +7,7 @@ import {
   ease,
   FocusRing,
   grow,
+  isChrome,
   Message,
   type MessageContent,
   paddingBoxWithin,
@@ -119,6 +120,10 @@ interface Measured {
 
 /** The one question a draw puts to the page about where something is. */
 const screenBox = (el: Element): Rect => el.getBoundingClientRect()
+
+const ours = (record: MutationRecord): boolean =>
+  isChrome(record.target) ||
+  (record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].every(isChrome))
 
 /**
  * Everything in the region a step opened, or nothing where it opened none — the
@@ -896,12 +901,15 @@ export class DomPresenter implements Presenter<LekoWorld> {
    *
    * What is heard is a node added or removed, any attribute changed and any
    * text changed, anywhere in the document, `<html>` and `<head>` included;
-   * nothing runs on a clock, so this stays off the frame budget. What it cannot
-   * hear is DESIGN.md's, **And once more as the grace period runs out**.
+   * nothing runs on a clock, so this stays off the frame budget. A batch of
+   * nothing but Leko's own writes is not heard — DESIGN.md, **Target loss &
+   * recovery**. What it cannot hear is DESIGN.md's, **And once more as the
+   * grace period runs out**.
    */
   private hunt(step: LekoStep): void {
     this.disarm()
-    this.watcher = new MutationObserver(() => {
+    this.watcher = new MutationObserver((records) => {
+      if (records.every(ours)) return
       this.dispatch({ kind: 'mutated', step, found: this.resolve(step) })
     })
     this.watcher.observe(document.documentElement, {
