@@ -179,6 +179,12 @@ export class DomPresenter implements Presenter<LekoWorld> {
    */
   private ring: FocusRing | undefined
   private onViewportChange: (() => void) | undefined
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || event.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.host.close()
+  }
   /** Set by {@link watchNavigation}, cleared by {@link stopNavigation}. */
   private onNavigate: (() => void) | undefined
   /** Set by {@link watchNavigation}, cleared by {@link stopNavigation}. */
@@ -719,7 +725,7 @@ export class DomPresenter implements Presenter<LekoWorld> {
     const { message } = this.showClose([...onScreen, ...chrome])
     if (!content.text && !content.error && !content.next) {
       message.hide()
-      this.showRing(holes)
+      this.showRing(holes, [message.element, ...openElements(holes)])
       return
     }
     const gap = this.setting(step, 'padding')
@@ -735,9 +741,7 @@ export class DomPresenter implements Presenter<LekoWorld> {
       // hang it off, which is what makes the box dock instead.
       inner && holes?.length ? (side) => inner.anchorTo(side) : undefined,
     )
-    // Last, so the next control is showing by the time the ring is asked
-    // whether the message is a stop.
-    this.showRing(holes)
+    this.showRing(holes, [message.element, ...openElements(holes)])
   }
 
   /**
@@ -787,7 +791,8 @@ export class DomPresenter implements Presenter<LekoWorld> {
    * the decision.
    *
    * The message is made with it and mounted first, so the way out paints above
-   * it — DESIGN.md, **The way out**.
+   * it, and Escape on either means what the way out means — DESIGN.md, **The
+   * way out**.
    */
   private showClose(cutouts: readonly Rect[]): { message: Message; close: Close } {
     if (!this.popovers) {
@@ -798,6 +803,8 @@ export class DomPresenter implements Presenter<LekoWorld> {
         this.options.closeLabel,
         this.options.renderClose,
       )
+      message.element.addEventListener('keydown', this.onKeyDown)
+      close.element.addEventListener('keydown', this.onKeyDown)
       this.popovers = { message, close }
     }
     this.popovers.close.place(cutouts)
@@ -805,19 +812,22 @@ export class DomPresenter implements Presenter<LekoWorld> {
   }
 
   /**
-   * Say what Tab may reach, now — called wherever the chrome or the step
-   * changes, because every one of those moves a stop.
+   * Say what Tab may reach — called wherever the chrome or the step changes.
    *
-   * The message goes in whether or not it is showing. A hidden one has nothing
-   * Tab would land on, so `FocusRing` drops it, and a step with no next control
-   * on its message drops out the same way.
+   * The message goes in whether or not it has a stop right now, and the ring
+   * asks the page when Tab is pressed, as `FocusRing.set` says. `home` is
+   * handed only by {@link say}, once the words are up and the next control
+   * with them.
    */
-  private showRing(holes: Hole[] | null): void {
+  private showRing(holes: Hole[] | null, home?: readonly Element[]): void {
     this.ring ??= new FocusRing()
-    this.ring.set([
-      openElements(holes),
-      ...(this.popovers ? [[this.popovers.message.element], [this.popovers.close.element]] : []),
-    ])
+    this.ring.set(
+      [
+        openElements(holes),
+        ...(this.popovers ? [[this.popovers.message.element], [this.popovers.close.element]] : []),
+      ],
+      home,
+    )
   }
 
   /**

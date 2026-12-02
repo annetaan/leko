@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Where is focus left when its element is hidden, blurred or removed?</title>
+    <style>
+      :root { color-scheme: light dark; }
+
+      body {
+        margin: 0;
+        padding: 32px;
+        font: 15px/1.6 system-ui, sans-serif;
+      }
+
+      h1 { font-size: 20px; margin: 0 0 8px; }
+      h2 { font-size: 16px; margin: 0 0 6px; }
+      .lede { max-width: 62ch; margin: 0 0 24px; }
+
+      section { margin-bottom: 20px; }
+
+      .row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .host {
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        border: 2px dashed rgb(120 120 255);
+        border-radius: 8px;
+        padding: 6px;
+      }
+
+      button { font: inherit; padding: 6px 14px; }
+      iframe { height: 48px; width: 220px; }
+
+      table { border-collapse: collapse; font-size: 14px; margin: 8px 0 24px; }
+      th, td { text-align: left; vertical-align: top; padding: 4px 14px 4px 0; }
+      code { font-family: ui-monospace, monospace; }
+      .note { max-width: 72ch; color: rgb(128 128 128); }
+      .bad { color: rgb(200 40 40); font-weight: 600; }
+      .spacer { height: 3000px; }
+    </style>
+  </head>
+  <body>
+    <h1>
+      Where is focus left when the element holding it is hidden, blurred or
+      removed, and which way do two nodes in different trees compare?
+    </h1>
+
+    <p class="lede">
+      Every row is driven by script on load (<code>focus()</code>,
+      <code>blur()</code>, <code>hidePopover()</code>, <code>remove()</code>),
+      never by Tab, so no keyboard setting changes an answer. Each name below is
+      the <code>id</code> of a fixture on this page, or <code>body</code>, or
+      <code>null</code>.
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Row</th>
+          <th>What was read</th>
+          <th>Verdict</th>
+        </tr>
+      </thead>
+      <tbody data-readout></tbody>
+    </table>
+
+    <p class="note">
+      A frame is a <code>requestAnimationFrame</code> followed by a
+      <code>setTimeout</code> of 0. Row 8 answers are written shadow node to the
+      other node first, then the other way: <code>F/P</code> is
+      <code>FOLLOWING</code> then <code>PRECEDING</code>. Reload for another
+      reading of row 8.
+    </p>
+
+    <section>
+      <h2>1 and 2. A focused button made <code>visibility: hidden</code>, and one made <code>display: none</code></h2>
+      <div class="row">
+        <button type="button" id="hidden-by-visibility">visibility</button>
+        <button type="button" id="hidden-by-display">display</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. An input inside a closed shadow root</h2>
+      <div class="row">
+        <div class="host" id="closed-host"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. An input inside a same-origin <code>srcdoc</code> iframe</h2>
+      <div class="row">
+        <iframe id="frame" title="row 4" srcdoc="<input id=inside-frame>"></iframe>
+      </div>
+    </section>
+
+    <section>
+      <h2>5 and 6. A button inside a <code>popover="manual"</code>, hidden, then removed</h2>
+      <div class="row">
+        <button type="button" id="before-popover">before the popover</button>
+        <div popover="manual" id="popover">
+          <button type="button" id="popover-button">in the popover</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>8. Nodes in an open shadow root and in another tree</h2>
+      <div data-pairs></div>
+    </section>
+
+    <section>
+      <h2>7. A button below the fold, focused with <code>preventScroll</code></h2>
+      <div class="spacer"></div>
+      <button type="button" id="below-the-fold">below the fold</button>
+    </section>
+
+    <script>
+      const name = (el) => (el === null ? 'null' : el === document.body ? 'body' : el.id || el.nodeName)
+      const active = () => name(document.activeElement)
+      const byId = (id) => document.getElementById(id)
+
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)))
+      const microtask = () => new Promise((resolve) => queueMicrotask(resolve))
+
+      const rows = []
+      const readout = document.querySelector('[data-readout]')
+
+      function report(row) {
+        rows.push(row)
+        const tr = readout.insertRow()
+        tr.insertCell().textContent = `${row.id}. ${row.name}`
+        tr.insertCell().textContent = row.read
+        const verdict = tr.insertCell()
+        verdict.textContent = row.verdict
+        if (row.bad) verdict.className = 'bad'
+      }
+
+      async function hidden(id, rowName, property, value) {
+        const button = byId(property === 'visibility' ? 'hidden-by-visibility' : 'hidden-by-display')
+        button.focus()
+        button.style[property] = value
+        const atOnce = active()
+        await microtask()
+        const inMicrotask = active()
+        await frame()
+        const oneFrame = active()
+        await frame()
+        const twoFrames = active()
+        const still = inMicrotask === button.id
+        report({
+          id,
+          name: rowName,
+          read: `at once: ${atOnce}, microtask: ${inMicrotask}, one frame: ${oneFrame}, two frames: ${twoFrames}`,
+          verdict: still ? 'still named a microtask later' : 'gone by the microtask',
+          bad: !still,
+        })
+      }
+
+      function blurred(id, rowName, focusInside) {
+        focusInside()
+        const before = active()
+        document.activeElement.blur()
+        const after = active()
+        report({
+          id,
+          name: rowName,
+          read: `before: ${before}, after blur(): ${after}`,
+          verdict: after === before ? 'blur() left focus where it was' : `blur() moved focus to ${after}`,
+        })
+      }
+
+      function closedShadow() {
+        const root = byId('closed-host').attachShadow({ mode: 'closed' })
+        const input = document.createElement('input')
+        root.append(input)
+        return () => input.focus()
+      }
+
+      function frameLoaded() {
+        const iframe = byId('frame')
+        const ready = () => iframe.contentDocument?.readyState === 'complete' && iframe.contentDocument.getElementById('inside-frame')
+        return ready()
+          ? Promise.resolve(iframe)
+          : new Promise((resolve) => iframe.addEventListener('load', () => resolve(iframe), { once: true }))
+      }
+
+      const leftOnNothing = (now, origin) =>
+        now === 'body' ? 'left on nothing, nothing restored' : now === origin ? `restored to ${origin}` : `left on ${now}`
+
+      async function popover() {
+        const pop = byId('popover')
+        byId('before-popover').focus()
+        pop.showPopover()
+        byId('popover-button').focus()
+        pop.hidePopover()
+        const atOnce = active()
+        await frame()
+        const oneFrame = active()
+        report({
+          id: '5',
+          name: 'popover hidden',
+          read: `at once: ${atOnce}, one frame: ${oneFrame}`,
+          verdict: leftOnNothing(oneFrame, 'before-popover'),
+          bad: oneFrame !== 'body',
+        })
+
+        byId('before-popover').focus()
+        pop.showPopover()
+        byId('popover-button').focus()
+        pop.remove()
+        const removed = active()
+        report({
+          id: '6',
+          name: 'popover removed',
+          read: `at once: ${removed}`,
+          verdict: leftOnNothing(removed, 'before-popover'),
+          bad: removed !== 'body',
+        })
+      }
+
+      async function preventScroll() {
+        const button = byId('below-the-fold')
+        scrollTo(0, 0)
+        await frame()
+        const before = Math.round(scrollY)
+        button.focus({ preventScroll: true })
+        const atOnce = Math.round(scrollY)
+        await frame()
+        const oneFrame = Math.round(scrollY)
+        const holds = document.activeElement === button
+
+        button.blur()
+        scrollTo(0, 0)
+        await frame()
+        button.focus()
+        await frame()
+        const plain = Math.round(scrollY)
+        scrollTo(0, 0)
+
+        const still = atOnce === before && oneFrame === before
+        const seen = plain !== before
+        report({
+          id: '7',
+          name: 'focus({ preventScroll: true })',
+          read: `scrollY ${before} → ${atOnce} at once, ${oneFrame} after one frame, focus on ${holds ? button.id : 'something else'}; plain focus(): scrollY ${before} → ${plain} after one frame`,
+          verdict: !seen ? 'cannot tell: a plain focus() did not scroll either' : still ? 'did not scroll' : 'scrolled',
+          bad: !seen || !still || !holds,
+        })
+      }
+
+      const pairs = document.querySelector('[data-pairs]')
+
+      function shadowNode(host, text) {
+        const root = host.attachShadow({ mode: 'open' })
+        const node = document.createElement('b')
+        node.textContent = text
+        root.append(node)
+        return node
+      }
+
+      function host() {
+        const el = document.createElement('div')
+        el.className = 'host'
+        return el
+      }
+
+      function light(text) {
+        const el = document.createElement('span')
+        el.textContent = text
+        return el
+      }
+
+      function direction(from, to) {
+        const mask = from.compareDocumentPosition(to)
+        const disconnected = mask & Node.DOCUMENT_POSITION_DISCONNECTED ? 'D' : ''
+        if (mask & Node.DOCUMENT_POSITION_PRECEDING) return { short: 'P', disconnected }
+        if (mask & Node.DOCUMENT_POSITION_FOLLOWING) return { short: 'F', disconnected }
+        return { short: String(mask), disconnected }
+      }
+
+      function compared(id, rowName, inShadow, other, otherFollows) {
+        const there = direction(inShadow, other)
+        const back = direction(other, inShadow)
+        const expected = otherFollows ? 'F/P' : 'P/F'
+        const seen = `${there.short}/${back.short}`
+        const disconnected = there.disconnected && back.disconnected ? 'DISCONNECTED both ways' : 'not DISCONNECTED both ways'
+        report({
+          id,
+          name: rowName,
+          read: `${seen} (tree order is ${expected}), ${disconnected}`,
+          verdict: seen === expected ? 'follows tree order' : 'does not',
+          seen,
+        })
+      }
+
+      function trees() {
+        {
+          const box = document.createElement('div')
+          const h = host()
+          const after = light('8a light after the host')
+          box.append(h, after)
+          pairs.append(box)
+          compared('8a', 'light node after the host', shadowNode(h, '8a shadow'), after, true)
+        }
+        {
+          const box = document.createElement('div')
+          const h = host()
+          const before = light('8b light before the host')
+          box.append(before, h)
+          pairs.append(box)
+          compared('8b', 'light node before the host', shadowNode(h, '8b shadow'), before, false)
+        }
+        {
+          const box = document.createElement('div')
+          const h = host()
+          box.append(h)
+          pairs.append(box)
+          const inside = shadowNode(h, '8c shadow')
+          const late = light('8c light made after the shadow, first in the body')
+          document.body.prepend(late)
+          compared('8c', 'light node made later, before the host', inside, late, false)
+        }
+        {
+          const box = document.createElement('div')
+          const first = host()
+          const second = host()
+          box.append(first, second)
+          pairs.append(box)
+          compared('8d', 'two shadow trees', shadowNode(first, '8d first'), shadowNode(second, '8d second'), true)
+        }
+      }
+
+      async function measure() {
+        await hidden('1', 'visibility: hidden', 'visibility', 'hidden')
+        await hidden('2', 'display: none', 'display', 'none')
+        blurred('3', 'blur() out of a closed shadow root', closedShadow())
+        const iframe = await frameLoaded()
+        blurred('4', 'blur() out of an iframe', () => iframe.contentDocument.getElementById('inside-frame').focus())
+        await popover()
+        await preventScroll()
+        trees()
+        return rows
+      }
+
+      window.spikeWhereFocus = { done: measure() }
+    </script>
+  </body>
+</html>

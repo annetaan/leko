@@ -256,6 +256,10 @@ host may change is what it says and what it looks like: restyle it with the
 draw it yourself with [`renderClose`](#renderclose) —
 [The way out](https://github.com/annetaan/leko/blob/main/DESIGN.md#the-way-out).
 
+Escape pressed while focus is on this control or on the message ends the tour
+too, a control drawn with `renderClose` included. Escape anywhere else is left
+to the page.
+
 ### renderClose
 
 ```ts signature
