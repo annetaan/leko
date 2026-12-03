@@ -19,6 +19,7 @@ import {
 } from './geometry.js'
 import { animates, prefersReducedMotion } from './motion.js'
 import type { Surface } from './surface.js'
+import { chrome } from './chrome.js'
 
 /**
  * The name the message anchors to. Declared here because this is the file that
@@ -219,7 +220,7 @@ export class Scrim {
     // fixed on the viewport's layer, so that nothing about it moves when the
     // page scrolls under its target.
     const position = this.positioning()
-    const el = document.createElement('div')
+    const el = chrome(document.createElement('div'))
     el.className = 'leko-scrim'
     el.setAttribute('aria-hidden', 'true')
     Object.assign(el.style, {
@@ -234,7 +235,7 @@ export class Scrim {
     })
     this.element = el
 
-    const blocking = document.createElement('div')
+    const blocking = chrome(document.createElement('div'))
     blocking.className = 'leko-blocking'
     blocking.setAttribute('aria-hidden', 'true')
     Object.assign(blocking.style, {
@@ -250,7 +251,7 @@ export class Scrim {
     this.blocking = blocking
 
     if (halo) {
-      const halos = document.createElement('div')
+      const halos = chrome(document.createElement('div'))
       halos.className = 'leko-halos'
       halos.setAttribute('aria-hidden', 'true')
       Object.assign(halos.style, {
@@ -277,7 +278,7 @@ export class Scrim {
    * the scroller's own level and could go under a positioned sibling in there.
    */
   private static glue(container: HTMLElement): { wrapper: HTMLElement; held: HTMLElement } {
-    const wrapper = document.createElement('div')
+    const wrapper = chrome(document.createElement('div'))
     wrapper.className = 'leko-glue'
     wrapper.setAttribute('aria-hidden', 'true')
     Object.assign(wrapper.style, {
@@ -361,7 +362,7 @@ export class Scrim {
     // name that answers to more than one element is a name that answers to the
     // wrong one.
     if (!this.marker) {
-      const mark = document.createElement('div')
+      const mark = chrome(document.createElement('div'))
       mark.className = 'leko-anchor'
       mark.setAttribute('aria-hidden', 'true')
       Object.assign(mark.style, {

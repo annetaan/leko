@@ -1,6 +1,6 @@
 import { userEvent } from '@vitest/browser/context'
-import type { LekoProblem, LekoStep } from '@annetaan/leko-types'
-import { expect, test, vi } from 'vitest'
+import type { LekoOptions, LekoProblem, LekoStep } from '@annetaan/leko-types'
+import { expect, onTestFinished, test, vi } from 'vitest'
 
 import {
   absorbed,
@@ -16,6 +16,7 @@ import {
   holes,
   keep,
   control,
+  observed,
   pair,
   PATIENCE,
   pause,
@@ -2824,6 +2825,249 @@ test('a target not on the page at the frame is given its grace from the frame', 
   vi.advanceTimersByTime(20)
   await Promise.resolve()
   expect(leko.state).toBe('idle')
+})
+
+async function lateFor(grace: number | undefined, options: LekoOptions = {}) {
+  clocked()
+  const first = box('first', at('100px'))
+  const leko = start(
+    [
+      { id: 'first', target: { elements: () => first, interactive: true }, awaits: 'moved' },
+      { id: 'then', target: { elements: '#late', interactive: true }, grace, message: 'Late.' },
+    ],
+    options,
+  )
+  await advance()
+  await advance()
+  leko.reached('moved')
+  await advance()
+  await advance()
+  return leko
+}
+
+const elapse = async (ms: number): Promise<void> => {
+  vi.advanceTimersByTime(ms)
+  await Promise.resolve()
+}
+
+async function arrive(): Promise<HTMLElement> {
+  const late = box('late', at('300px'))
+  late.id = 'late'
+  await observed()
+  await advance()
+  await advance()
+  return late
+}
+
+const standing = (leko: ReturnType<typeof start>): void => {
+  expect(leko.state).toBe('running')
+  expect(leko.step?.id).toBe('then')
+  expect(holes()).toBe(1)
+  expect(said()).toBe(false)
+}
+
+const drawnAt = (leko: ReturnType<typeof start>, late: HTMLElement): void => {
+  expect(leko.state).toBe('running')
+  expect(leko.step?.id).toBe('then')
+  expect(said()).toBe(true)
+  expect(centre(late)).toBe(late)
+}
+
+test("a step's grace is how long its target is waited for", async () => {
+  const leko = await lateFor(400)
+  await elapse(300)
+  standing(leko)
+  drawnAt(leko, await arrive())
+})
+
+test("a target that does not turn up within a step's grace stops the tour at its end", async () => {
+  const leko = await lateFor(400)
+  await elapse(390)
+  standing(leko)
+  await elapse(20)
+  expect(leko.state).toBe('idle')
+})
+
+test('a long grace draws the step as soon as its target turns up', async () => {
+  const leko = await lateFor(5000)
+  await elapse(50)
+  drawnAt(leko, await arrive())
+})
+
+const sheet = (rule: string): CSSStyleSheet => {
+  const style = keep(document.createElement('style'))
+  style.textContent = rule
+  document.head.append(style)
+  return style.sheet!
+}
+
+for (const [by, hide, reveal] of [
+  [
+    'its hidden attribute',
+    (el: HTMLElement) => (el.hidden = true),
+    (el: HTMLElement) => (el.hidden = false),
+  ],
+  [
+    'a class',
+    (el: HTMLElement) => {
+      sheet('.later { display: none }')
+      el.className = 'later'
+    },
+    (el: HTMLElement) => (el.className = ''),
+  ],
+  [
+    'an inline style',
+    (el: HTMLElement) => (el.style.display = 'none'),
+    (el: HTMLElement) => (el.style.display = ''),
+  ],
+  [
+    'a <details> opening',
+    (el: HTMLElement) => {
+      const details = keep(document.createElement('details'))
+      details.append(document.createElement('summary'), el)
+      document.body.append(details)
+    },
+    (el: HTMLElement) => ((el.parentElement as HTMLDetailsElement).open = true),
+  ],
+  [
+    'a <dialog> opening',
+    (el: HTMLElement) => {
+      const dialog = keep(document.createElement('dialog'))
+      dialog.append(el)
+      document.body.append(dialog)
+    },
+    (el: HTMLElement) => (el.parentElement as HTMLDialogElement).show(),
+  ],
+  [
+    'an aria-expanded a stylesheet rule reads',
+    (el: HTMLElement) => {
+      sheet('[aria-expanded="false"] > #late { display: none }')
+      const toggle = keep(document.createElement('div'))
+      toggle.setAttribute('aria-expanded', 'false')
+      toggle.append(el)
+      document.body.append(toggle)
+    },
+    (el: HTMLElement) => el.parentElement!.setAttribute('aria-expanded', 'true'),
+  ],
+  [
+    'a data-state a stylesheet rule reads',
+    (el: HTMLElement) => {
+      sheet('#late[data-state="closed"] { display: none }')
+      el.dataset['state'] = 'closed'
+    },
+    (el: HTMLElement) => (el.dataset['state'] = 'open'),
+  ],
+  [
+    'a class on <html>',
+    () => {
+      sheet('html:not(.signed-in) #late { display: none }')
+      onTestFinished(() => document.documentElement.classList.remove('signed-in'))
+    },
+    () => document.documentElement.classList.add('signed-in'),
+  ],
+  [
+    'a <style> added to the head',
+    () => {
+      sheet('#late { display: none }')
+    },
+    () => {
+      sheet('#late { display: block !important }')
+    },
+  ],
+  [
+    "a <style>'s text rewritten",
+    () => {
+      sheet('#late { display: none }')
+    },
+    () => {
+      const text = [...document.head.querySelectorAll('style')].at(-1)!.firstChild as Text
+      text.data = '#late { display: block }'
+    },
+  ],
+] as const) {
+  test(`a target revealed by ${by} is drawn on the change, not when the grace runs out`, async () => {
+    const late = box('late', at('300px'))
+    late.id = 'late'
+    hide(late)
+    const leko = await lateFor(5000)
+    await elapse(50)
+    reveal(late)
+    await observed()
+    await advance()
+    await advance()
+    drawnAt(leko, late)
+  })
+}
+
+test('a target a rule deleted through the CSSOM reveals waits the whole grace', async () => {
+  const late = box('late', at('300px'))
+  late.id = 'late'
+  const rules = sheet('#late { display: none }')
+  const leko = await lateFor(400)
+  await elapse(50)
+  rules.deleteRule(0)
+  await observed()
+  await elapse(340)
+  standing(leko)
+  await elapse(20)
+  await advance()
+  await advance()
+  drawnAt(leko, late)
+})
+
+test("the instance's grace is every step's that says none", async () => {
+  const leko = await lateFor(undefined, { grace: 400 })
+  await elapse(390)
+  standing(leko)
+  await elapse(20)
+  expect(leko.state).toBe('idle')
+})
+
+test("a step's grace of 0 beats the instance's", async () => {
+  const leko = await lateFor(0, { grace: 1000 })
+  await elapse(1)
+  expect(leko.state).toBe('idle')
+})
+
+test('a grace of Infinity waits for as long as the target takes', async () => {
+  const leko = await lateFor(Infinity)
+  await elapse(60_000)
+  standing(leko)
+  drawnAt(leko, await arrive())
+})
+
+test('a hunt standing behind a sticky hole reads no layout while the page scrolls', async () => {
+  const bar = stickyBar()
+  window.scrollTo(0, 0)
+  sheet('#late { display: none }')
+  const late = box('late', at('300px'))
+  late.id = 'late'
+  const leko = start([
+    { id: 'one', target: { elements: () => bar, interactive: true }, awaits: 'moved' },
+    { id: 'then', target: '#late', grace: Infinity, message: 'Late.' },
+  ])
+  await framed()
+  leko.reached('moved')
+  await framed()
+  await framed()
+  expect(leko.step?.id).toBe('then')
+  expect(said()).toBe(false)
+
+  let reads = 0
+  const original = Element.prototype.getClientRects
+  const spy = vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (
+    this: Element,
+  ) {
+    if (this === late) reads++
+    return original.call(this)
+  })
+  onTestFinished(() => spy.mockRestore())
+  for (let y = 200; y <= 900; y += 20) {
+    window.scrollTo(0, y)
+    await frame()
+  }
+  window.scrollTo(0, 0)
+  expect(reads).toBe(0)
 })
 
 test('a press on the step being left, before the frame, does not reach the step it moved to', async () => {

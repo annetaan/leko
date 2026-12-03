@@ -31,8 +31,11 @@ afterEach(() => {
   vi.useRealTimers()
   // A test that routed the page, the same way. `replaceState` rather than
   // `back()`: nothing here should fire another navigation for the next test to
-  // catch.
-  history.replaceState(null, '', startUrl)
+  // catch. Only where it moved: WebKit throws a `SecurityError` past 100
+  // `replaceState` calls in 10 seconds, and a file of short tests reaches that.
+  if (location.pathname + location.search + location.hash !== startUrl) {
+    history.replaceState(null, '', startUrl)
+  }
   // A note a test kept must not reach the next test, and reaching
   // `sessionStorage` at all can throw where site data is blocked — the same
   // reason `keep`, `take` and `forget` in `presenter.ts` are wrapped.
@@ -366,10 +369,10 @@ export async function stopped(cap = PATIENCE): Promise<void> {
  * Let a `MutationObserver` deliver what a test just did to the page.
  *
  * Its callback is a microtask, so one turn of the queue is enough. {@link frame}
- * is two frames, which is far more time than a retry gets — DESIGN.md, **A
- * target that is not on the page when its step arrives gets a 100ms grace
- * period** — and a loaded machine can spend longer than that on two frames and
- * end the tour while a test thinks it is watching one wait.
+ * is two frames, which is far more time than a retry gets by default —
+ * DESIGN.md, **A target that is not on the page when its step arrives gets a
+ * grace period** — and a loaded machine can spend longer than that on two
+ * frames and end the tour while a test thinks it is watching one wait.
  */
 export const observed = (): Promise<void> => Promise.resolve()
 

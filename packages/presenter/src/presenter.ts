@@ -7,6 +7,7 @@ import {
   ease,
   FocusRing,
   grow,
+  isChrome,
   Message,
   type MessageContent,
   paddingBoxWithin,
@@ -41,7 +42,20 @@ import {
 } from './plan.js'
 import type { LekoOptions, LekoStep, LekoWorld } from '@annetaan/leko-types'
 
-const DEFAULTS = { padding: 8, radius: 8, duration: 320, easing: ease } as const
+const DEFAULTS = {
+  padding: 8,
+  radius: 8,
+  // About six frames: `onEnter` returns synchronously, and a render begun by
+  // then paints within a frame or so of the one the step would have been drawn
+  // in. DESIGN.md, **Target loss & recovery**.
+  grace: 100,
+  duration: 320,
+  easing: ease,
+} as const
+
+// A timer's delay is a 32-bit `long`, and a longer one, `Infinity` among them,
+// fires at once.
+const LONGEST_DELAY = 2 ** 31 - 1
 
 const NEXT_LABEL = 'Next'
 
@@ -61,21 +75,6 @@ interface NavigationApi {
 
 const navigationApi = (): NavigationApi | undefined =>
   (window as { navigation?: NavigationApi }).navigation
-
-/**
- * How long a target that is not on the page is given to turn up — about six
- * frames, counted from the frame the step would have been drawn in: DESIGN.md,
- * **A step is drawn on the next frame, not inside the call that moved the
- * tour**. `onEnter` returns synchronously, and a render the application began
- * by then paints within a frame or so of that one, so a target it is
- * rendering right now lands well inside this. Nothing is redrawn while it
- * runs, so the window costs the viewer nothing.
- *
- * For the gap between a step arriving and its target existing, and for nothing
- * else. A wait the application knows it is having is a step of its own —
- * DESIGN.md, **A step that waits**.
- */
-const RETRY = 100
 
 /**
  * One hole of a step, as the page answered for it. A {@link Cutout} is this
@@ -121,6 +120,10 @@ interface Measured {
 
 /** The one question a draw puts to the page about where something is. */
 const screenBox = (el: Element): Rect => el.getBoundingClientRect()
+
+const ours = (record: MutationRecord): boolean =>
+  isChrome(record.target) ||
+  (record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].every(isChrome))
 
 /**
  * Everything in the region a step opened, or nothing where it opened none — the
@@ -214,7 +217,7 @@ export class DomPresenter implements Presenter<LekoWorld> {
 
   // -------------------------------------------------------------- what a step asks
 
-  private setting(step: LekoStep, key: 'padding' | 'radius'): number {
+  private setting(step: LekoStep, key: 'padding' | 'radius' | 'grace'): number {
     return step[key] ?? this.options[key] ?? DEFAULTS[key]
   }
 
@@ -463,10 +466,11 @@ export class DomPresenter implements Presenter<LekoWorld> {
         // Resolved here rather than trusted to the hunt: a target can turn up
         // without a mutation the observer hears. Whether that makes the wait an
         // arrival or an ending is the plan's.
+        const grace = Math.min(this.setting(pending.step, 'grace'), LONGEST_DELAY)
         const id = setTimeout(() => {
           this.clock = undefined
           this.dispatch({ kind: 'expired', pending, found: this.resolve(pending.step) })
-        }, RETRY)
+        }, grace)
         this.clock = () => clearTimeout(id)
         return
       }
@@ -905,14 +909,25 @@ export class DomPresenter implements Presenter<LekoWorld> {
    * element has no question to run again, so a hunt for it waits out the
    * deadline for nothing — `target-not-there-yet.ts` shows it.
    *
-   * Mutations are heard rather than polled, so this stays off the frame budget.
+   * What is heard is a node added or removed, any attribute changed and any
+   * text changed, anywhere in the document, `<html>` and `<head>` included;
+   * nothing runs on a clock, so this stays off the frame budget. A batch of
+   * nothing but Leko's own writes is not heard — DESIGN.md, **Target loss &
+   * recovery**. What it cannot hear is DESIGN.md's, **And once more as the
+   * grace period runs out**.
    */
   private hunt(step: LekoStep): void {
     this.disarm()
-    this.watcher = new MutationObserver(() => {
+    this.watcher = new MutationObserver((records) => {
+      if (records.every(ours)) return
       this.dispatch({ kind: 'mutated', step, found: this.resolve(step) })
     })
-    this.watcher.observe(document.body, { childList: true, subtree: true })
+    this.watcher.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      characterData: true,
+    })
   }
 
   private disarm(): void {

@@ -252,13 +252,14 @@ goes on as though it had returned —
 interface LekoTargetedStep {
   target: LekoTarget | LekoRegion | [LekoTarget | LekoRegion, ...(LekoTarget | LekoShownRegion)[]]
   resolve?: 'first' | 'visible-first' | 'in-viewport-first'
+  grace?: number
   validate?: (targetEl: Element) => boolean
   error?: string | ((targetEl: Element) => string)
 }
 ```
 
 A step that points at something. It has every field of
-[`LekoStep`](#lekostep), and these four besides. Only this kind of step may
+[`LekoStep`](#lekostep), and these five besides. Only this kind of step may
 declare `validate` and `error`, because both are questions about the element
 `target` names.
 
@@ -266,6 +267,7 @@ declare `validate` and `error`, because both are questions about the element
 | ---------- | -------------------------- | -------- |
 | `target`   | see below                  | yes      |
 | `resolve`  | string union               | no       |
+| `grace`    | `number`                   | no       |
 | `validate` | `(el: Element) => boolean` | no       |
 | `error`    | `string \| (el) => string` | no       |
 
@@ -295,9 +297,9 @@ beside, and the one Leko looks for. A later region that resolves to nothing is
 a hole this step does not cut, and nothing else happens —
 [A target is a question](https://github.com/annetaan/leko/blob/main/DESIGN.md#a-target-is-a-question).
 
-If that element is not on the page when the step arrives, it is waited for a
-moment, even where the rest of the region is there, and if it does not turn up
-the tour ends with [`target-lost`](../problems/#target-lost) —
+If that element is not on the page when the step arrives, it is waited for,
+for up to the step's [`grace`](#grace), even where the rest of the region is
+there, and if it does not turn up the tour ends with [`target-lost`](../problems/#target-lost) —
 [Target loss & recovery](https://github.com/annetaan/leko/blob/main/DESIGN.md#target-loss--recovery).
 
 ### resolve
@@ -317,6 +319,51 @@ included. `'in-viewport-first'` and `scroll` do not combine: the rule is asked
 before the glide, so a match off screen is never found. Ask for one or the
 other —
 [Which of several matches a selector means](https://github.com/annetaan/leko/blob/main/DESIGN.md#which-of-several-matches-a-selector-means).
+
+### grace
+
+How long this step's target is waited for when it is not on the page as the
+step arrives, in ms. It overrides the instance's
+[`grace`](../create-leko/#grace), and is `100` unless one of the two says
+otherwise. A step writing `0` beats an instance writing a number, and
+`Infinity` waits for as long as the target takes.
+
+It is an upper bound, not a delay. The step is drawn the moment its target is
+added, or revealed by a node, an attribute or a text changed anywhere in the
+document: `hidden`, `class`, `style`, the `open` of a `<details>` or a
+`<dialog>`, an `aria-expanded`, `data-state` or theme on any ancestor up to
+`<html>` under a stylesheet rule, a `<style>` added or rewritten. A target that
+turns up after 50 ms is drawn at 50 ms, whatever the grace says.
+
+A reveal that changes none of those is seen only as the grace runs out, and
+never under `Infinity`: `showPopover()`; a stylesheet a `<link>` loads after it
+was added, or one changed through the CSSOM (`insertRule`, `deleteRule`,
+`adoptedStyleSheets`); a media or container query starting to match; a CSS
+state such as `:hover`, `:checked` or `:target`; an image or a font that loads;
+a transition or an animation; a scroll, for `'in-viewport-first'`; and a render
+inside a shadow root.
+
+The grace is counted from the frame the step would have been drawn in, and
+nothing new is drawn while it runs: the step before stands, without its words.
+A target that never turns up costs the whole of it, and the tour then ends with
+[`target-lost`](../problems/#target-lost) —
+[Target loss & recovery](https://github.com/annetaan/leko/blob/main/DESIGN.md#target-loss--recovery).
+
+The default is for a framework that has not finished rendering. A route whose
+code is loaded on demand can take as long as the network to render its target,
+and the step after the link that leads there is the one to say more on.
+
+```ts prelude="import type { LekoStep } from '@annetaan/leko'"
+const steps: LekoStep[] = [
+  {
+    id: 'new-user',
+    target: { elements: '#new-user', interactive: true },
+    message: 'Open the form for a new user.',
+    awaits: { url: /^\/users\/create$/ },
+  },
+  { id: 'user-form', target: '#user-form', message: 'Fill this in.', grace: 3000 },
+]
+```
 
 ### validate
 
@@ -363,13 +410,14 @@ element `validate` was, and must be cheap and have no side effects.
 interface LekoUntargetedStep {
   target?: never
   resolve?: never
+  grace?: never
   validate?: never
   error?: never
 }
 ```
 
 A step that points at nothing. It has every field of [`LekoStep`](#lekostep),
-and the four that are about a target are `never`. The page is covered with no
+and the five that are about a target are `never`. The page is covered with no
 hole in it, and the message docks at the foot of the viewport.
 
 It is the step to write for a wait: give it `awaits`, start the work in

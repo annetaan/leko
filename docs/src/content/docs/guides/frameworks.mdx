@@ -109,8 +109,9 @@ after the first render:
 - **Vue:** the line after `app.mount('#app')`, which renders synchronously.
 - **A plain script:** at the top level of a module script.
 
-Not before the first render: the successor's first target gets only a 100ms
-grace to turn up
+Not before the first render: the successor's first target gets its
+[`grace`](../../reference/story-and-step/#grace), 100 ms unless the step or the
+instance says otherwise, to turn up
 ([A target that is not there yet gets a moment](../targets/#a-target-that-is-not-there-yet-gets-a-moment)),
 and a first step that waits on data is a step that waits
 ([A wait is a step that declares awaits, not a promise](../setup-and-clear-up/#a-wait-is-a-step-that-declares-awaits-not-a-promise)).

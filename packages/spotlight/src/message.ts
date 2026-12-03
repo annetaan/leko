@@ -11,6 +11,7 @@ import {
 } from './geometry.js'
 import { prefersReducedMotion } from './motion.js'
 import { MESSAGE_ANCHOR } from './scrim.js'
+import { chrome } from './chrome.js'
 
 /** How long the message takes to fade back in after a morph. */
 const FADE = 120
@@ -118,7 +119,7 @@ export class Message {
    * where the tour is.
    */
   constructor(private readonly next: () => void) {
-    const el = document.createElement('div')
+    const el = chrome(document.createElement('div'))
     el.className = 'leko-message'
     Object.assign(el.style, {
       position: 'fixed',

@@ -63,11 +63,14 @@ that is invisible but still laid out, draw the step and report nothing —
 
 ## A target that is not there yet gets a moment
 
-A step whose target is not on the page when it arrives waits 100 ms for it,
-and draws nothing new while it waits. A target that turns up in that time is
-drawn as though nothing had happened, and one that does not ends the tour with
-[`target-lost`](../../reference/problems/#target-lost). The wait is for a
-framework that has not finished rendering, and for nothing longer —
+A step whose target is not on the page when it arrives waits for it for up to
+its [`grace`](../../reference/story-and-step/#grace), 100 ms unless the step or
+the instance names another, and draws nothing new while it waits. A target
+that turns up in that time is drawn the moment it turns up, and one that does
+not ends the tour with
+[`target-lost`](../../reference/problems/#target-lost). The default is for a
+framework that has not finished rendering, and a longer `grace` is for a route
+whose code is loaded on demand —
 [Target loss & recovery](https://github.com/annetaan/leko/blob/main/DESIGN.md#target-loss--recovery).
 
 - **A target in a closed panel or tab** is opened in the step's `onEnter` —
@@ -75,6 +78,10 @@ framework that has not finished rendering, and for nothing longer —
 - **A target that appears only once a request comes back** gets a step before
   it that waits for the request —
   [A wait is a step that declares awaits, not a promise](../setup-and-clear-up/#a-wait-is-a-step-that-declares-awaits-not-a-promise).
+- **A target that a route loaded on demand renders** gets a longer `grace`, on
+  its step or on the instance. A target revealed by a stylesheet loading or a
+  media query starting to match waits the whole grace —
+  [grace](../../reference/story-and-step/#grace).
 - **What happens to a target removed or hidden once its step is drawn** is
   under
   [LekoTarget](../../reference/story-and-step/#lekotarget).
@@ -152,8 +159,10 @@ target never turned up.
 takes its row away in `arrives-late`'s `onEnter` and puts it back 60 ms later,
 and the step is drawn as though nothing had happened. Pressing Dismiss once it
 is drawn takes the row away, and the hole stays where it was.
-`never-arrives` points at nothing the page has, and after its moment the
-footer says its target never turned up.
+`arrives-after-a-load` puts the row back a second and a half late under a
+`grace` of 3000 ms, and the step is drawn when the row is back rather than when
+the grace runs out. `never-arrives` points at nothing the page has, and after
+its 100 ms the footer says its target never turned up.
 
 [A step that goes and gets its target](../../examples/scrolls-into-view/)
 turns `scroll` on for the instance. Its first step moves nothing, because its
