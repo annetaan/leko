@@ -1,21 +1,23 @@
 import { afterEach, expect, test } from 'vitest'
+import { commands } from 'vitest/browser'
 
 import { type Cutout, ease } from './geometry.js'
 import { type HaloMode, Scrim } from './scrim.js'
 import { rectWithin } from './surface.js'
 
 // The halo is paint for the host to style — DESIGN.md, **The halo**. These pin
-// down the two things it promises while staying invisible itself: it frames the
-// right holes with the right one marked open, and it never gets between the
-// user and an open hole, which DESIGN.md argues under **Paint only, and outside
-// the hole by construction**.
+// down the two things it promises: it frames the right holes with the right one
+// marked open, and it never gets between the user and an open hole, which
+// DESIGN.md argues under **Paint only, and outside the hole by construction**.
 
 const scrims: Scrim[] = []
 const cleanup: HTMLElement[] = []
 
-afterEach(() => {
+afterEach(async () => {
   for (const scrim of scrims.splice(0)) scrim.destroy()
   for (const el of cleanup.splice(0)) el.remove()
+  document.documentElement.style.removeProperty('--leko-halo-outline')
+  await commands.forcedColors(false)
 })
 
 function mountScrim(halo?: HaloMode): Scrim {
@@ -50,6 +52,42 @@ test('a haloed scrim frames each cutout, and marks the open one', () => {
   expect(framed[0]!.style.borderRadius).toBe('8px')
   expect(framed[0]!.hasAttribute('data-open')).toBe(true)
   expect(framed[1]!.hasAttribute('data-open')).toBe(false)
+})
+
+test('a frame carries a transparent outline until a host sets one', () => {
+  mountScrim('return').set([cutout(100, 100, true), cutout(100, 300)])
+
+  for (const frame of halos()) {
+    const style = getComputedStyle(frame)
+    expect(style.outlineStyle).toBe('solid')
+    expect(style.outlineWidth).toBe('2px')
+    expect(style.outlineColor).toBe('rgba(0, 0, 0, 0)')
+  }
+})
+
+test('under forced colors every frame is outlined, the open one and the shown ones', async (ctx) => {
+  if (!(await commands.forcedColors(true))) {
+    ctx.skip('this engine repaints nothing under forced colors')
+  }
+  mountScrim('return').set([cutout(100, 100, true), cutout(100, 300)])
+
+  const framed = halos()
+  expect(framed.length).toBe(2)
+  for (const frame of framed) {
+    expect(getComputedStyle(frame).outlineColor).not.toBe('rgba(0, 0, 0, 0)')
+  }
+})
+
+test("a host's outline is the one forced colors repaints", async (ctx) => {
+  if (!(await commands.forcedColors(true))) {
+    ctx.skip('this engine repaints nothing under forced colors')
+  }
+  document.documentElement.style.setProperty('--leko-halo-outline', '3px solid red')
+  mountScrim('return').set([cutout(100, 100, true)])
+
+  const style = getComputedStyle(halos()[0]!)
+  expect(style.outlineWidth).toBe('3px')
+  expect(style.outlineColor).not.toBe('rgb(255, 0, 0)')
 })
 
 test('a scrim that is not haloed frames nothing', () => {

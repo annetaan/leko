@@ -127,11 +127,11 @@ export class Message {
       width: 'max-content',
       maxWidth: 'var(--leko-message-max-width, min(320px, calc(100vw - 32px)))',
       padding: 'var(--leko-message-padding, 12px 16px)',
-      // Written even though the default is none, because the box is a popover
-      // and the UA stylesheet gives every popover `border: solid` in
-      // `currentColor` — which is `--leko-message-color`, so the rim only
-      // shows once a host makes the text light on dark.
-      border: 'var(--leko-message-border, none)',
+      // The box is a popover, and the UA stylesheet gives every popover
+      // `border: solid` in `currentColor`; this inline value is what replaces
+      // it. Why the default is transparent: DESIGN.md, **Under forced colors
+      // the scrim keeps its dimming, and everything else gets an edge**.
+      border: 'var(--leko-message-border, 1px solid transparent)',
       borderRadius: 'var(--leko-message-radius, 8px)',
       background: 'var(--leko-message-bg, #fff)',
       color: 'var(--leko-message-color, #16181d)',
@@ -174,7 +174,7 @@ export class Message {
       // and away from the instruction it is not part of.
       marginTop: 'var(--leko-message-next-gap, 12px)',
       marginInlineStart: 'auto',
-      border: '0',
+      border: '1px solid transparent',
       cursor: 'pointer',
       padding: 'var(--leko-message-next-padding, 6px 14px)',
       borderRadius: 'var(--leko-message-next-radius, 6px)',

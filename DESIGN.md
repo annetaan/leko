@@ -1742,8 +1742,10 @@ tour is for.
 A cutout is an absence of geometry, so a host that wants to decorate the hole —
 a ring, a glow — has nothing to select. The halo is that element: one
 transparent frame per cutout, sitting exactly on it, styled entirely through
-`--leko-halo-*`. Every token ships as `none`, so until a host sets one the halo
-paints nothing and costs nothing to look at.
+`--leko-halo-*`. Every token but the outline ships as `none`, and the outline
+ships transparent, so until a host sets one the halo paints nothing outside
+forced colors: **Under forced colors the scrim keeps its dimming, and
+everything else gets an edge**.
 
 - **Paint only, and outside the hole by construction.** The frame is built the
   way the scrim is: `pointer-events: none` on everything, catching nothing.
@@ -1921,6 +1923,41 @@ still blocks whatever the step did not open, so naming an element here does not
 make it usable; the sandbox's `host-chrome.ts` is the case, and the footer it
 declares is chrome the sandbox paints above the scrim itself.
 
+### Under forced colors the scrim keeps its dimming, and everything else gets an edge
+
+Under forced colors (a Windows contrast theme) the browser repaints the page in
+a few system colours, and a translucent black layer is repainted as a
+translucent system background that dims nothing
+([`spike/under-forced-colors/`](spike/under-forced-colors/)). So `.leko-scrim`
+carries `forced-color-adjust: none`, and keeps `--leko-scrim-color`. Nothing
+else opts out: the message, its controls and the way out take system colours
+like the rest of the page. The mask is not repainted, and the hole still cuts.
+
+What forced colors does paint is a border or an outline, transparent ones
+included, and a `box-shadow` it drops. So every element a user has to tell
+apart from the page carries a transparent edge of Leko's own, which nothing
+shows outside forced colors:
+
+- every halo frame a `2px solid transparent` outline, the default of
+  `--leko-halo-outline`, which is the edge of each hole, the open one and the
+  shown ones. A host that sets the token gets its own outline, repainted in a
+  system colour; a host that sets it to `none` gives the edge up, and a halo
+  drawn only with `--leko-halo-shadow` has none.
+- the message a `1px solid transparent` border, the default of
+  `--leko-message-border`.
+- the next control and the default way-out control, `.leko-close-control`, a
+  `1px solid transparent` border with no token of its own. `.leko-close` has
+  none, because it also frames whatever `renderClose` draws, and that is the
+  host's.
+
+A border makes each of the three a pixel larger on every side, in its own
+background colour.
+
+All of it is inline, because `leko.css` is optional, and an inline style cannot
+hold `@media (forced-colors: active)`; nothing reads `matchMedia`. WebKit has
+neither the property nor a forced colors mode, so it repaints nothing and loses
+nothing.
+
 ## The packages, and the seam between them
 
 - `packages/types` is the public vocabulary — what a step, a story and a
@@ -2080,6 +2117,10 @@ what an engine without it hears instead.
 `sessionStorage` and `pagehide`, which **A page load ends the story, and
 hands it on** relies on, predate every other floor this file would quote and
 add no constraint of their own.
+
+`forced-color-adjust` is optional on the support floor: an engine without it
+drops the declaration, and the one measured without it, WebKit, has no forced
+colors to lose the dimming to.
 
 ## Where things are written down
 
