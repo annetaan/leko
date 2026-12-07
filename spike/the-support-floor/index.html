@@ -283,6 +283,7 @@
     { name: 'pageshow', entries: TOUR, required: false, test: function () { return 'onpageshow' in window } },
     { name: 'popstate', entries: TOUR, required: false, test: function () { return 'onpopstate' in window } },
     { name: 'hashchange', entries: TOUR, required: false, test: function () { return 'onhashchange' in window } },
+    { name: 'forced-color-adjust', entries: TOUR, required: false, test: function () { return supports('forced-color-adjust: none') } },
   ]
 
   var ask = function (test) {

@@ -35,7 +35,9 @@ An item is **required** where the shipped code uses it unchecked, so an
 engine without it throws, or draws a scrim with no hole or no dimming. It is
 **optional** where the code checks for it first (`?.`, `in`, `CSS.supports`,
 a `try`), or only listens for it: an engine without it loses the part that
-needs it, never the tour.
+needs it, never the tour. A CSS declaration written inline is optional too
+where an engine without it drops it, which is what an engine does with a
+declaration it does not know: the loss is only the part that needed it.
 
 ### Required by both products
 
@@ -160,6 +162,13 @@ All the tour's; Scroll has none.
   `presenter.ts`. Probed by writing and removing a key.
 - `pagehide`, `pageshow`, `popstate` and `hashchange`: only listened for, in
   `presenter.ts`. Probed with `'on<type>' in window`.
+- `forced-color-adjust`: `none`, written inline on `.leko-scrim` in the
+  `Scrim` constructor (`packages/spotlight/src/scrim.ts`). Probed with
+  `CSS.supports('forced-color-adjust: none')`. Without it an engine that
+  repaints under forced colors would replace the dimming with a translucent
+  system colour; the one engine measured without it, WebKit, has no forced
+  colors to repaint with
+  ([`under-forced-colors/`](../under-forced-colors/)).
 
 ## Seen on
 
@@ -203,6 +212,7 @@ All the tour's; Scroll has none.
 | `pageshow` | tour | present | present | present | present | present |
 | `popstate` | tour | present | present | present | present | present |
 | `hashchange` | tour | present | present | present | present | present |
+| `forced-color-adjust` | tour | present | present | missing | present | not measured |
 
 All four print `tour: required all present` and `scroll: required all
 present`, with `mask` read from the pixels. Chromium 151.0.7922.34, Firefox
@@ -210,10 +220,17 @@ present`, with `mask` read from the pixels. Chromium 151.0.7922.34, Firefox
 Playwright 1.62.1 at a viewport of 1280×800 and a `deviceScaleFactor` of 1, on
 2026-10-01. Playwright's WebKit stands in for no Safari version.
 
+The `forced-color-adjust` row was added later and measured on its own:
+Chromium 159.0.8154.6, Firefox 159.0, WebKit 605.1.15 (`Version/27.2`) and
+Chrome 158.0.8127.108, through Playwright 1.65.1, on 2026-12-07, each again
+printing `tour: required all present` and `scroll: required all present`.
+
 **Safari 26.5 (21624.2.5.11.4)** on macOS 26.5, opened by hand on 2026-10-01,
 showed `tour: required all present` and `scroll: required all present` with
-every optional item present, and the hole was judged by eye: one bright
-rounded shape in the dimmed ground, the two holes cut as a union.
+each optional item the page then asked for present, and the hole was judged by
+eye: one bright rounded shape in the dimmed ground, the two holes cut as a
+union. `forced-color-adjust` was added to the page later and has not been
+opened in Safari.
 
 ## Measuring a floor
 
