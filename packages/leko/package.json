@@ -68,7 +68,7 @@
     "@annetaan/leko-scroll": "workspace:*",
     "@annetaan/leko-spotlight": "workspace:*",
     "@annetaan/leko-types": "workspace:*",
-    "tsdown": "^0.23.7",
+    "tsdown": "^0.23.8",
     "typescript": "^6.0.3"
   }
 }

@@ -12,7 +12,7 @@
   "dependencies": {
     "@annetaan/leko": "workspace:*",
     "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.4.13"
+    "astro": "^7.4.14"
   },
   "devDependencies": {
     "@annetaan/leko-codegen": "workspace:*",
@@ -22,6 +22,6 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "typescript": "^6.0.3",
-    "vue": "^3.5.46"
+    "vue": "^3.5.47"
   }
 }
