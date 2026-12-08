@@ -68,8 +68,8 @@ export const styledTour: Case = {
   proves:
     'The halo around each hole and the message beside it are the host’s to ' +
     'restyle, with CSS custom properties alone. Until a host sets the ' +
-    '--leko-halo-* tokens the halo draws nothing, so every other case in this ' +
-    'sandbox looks exactly as it did.',
+    '--leko-halo-* tokens, the halo is a transparent outline that only forced ' +
+    'colors paints, so every other case in this sandbox looks exactly as it did.',
 
   mount(root) {
     // What an application would put in its own stylesheet, scoped to this

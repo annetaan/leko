@@ -142,11 +142,12 @@ export class Scrim {
   /**
    * Where the halos live, or `undefined` on a scrim that draws none.
    *
-   * A paint-only frame around a cutout, for the host to style. Leko ships every
-   * token as `none`, so until a host sets `--leko-halo-*` this layer paints
-   * nothing at all. DESIGN.md argues why the hole needs one under **The halo**,
-   * and that it cannot get between the user and an open hole under **Paint
-   * only, and outside the hole by construction**.
+   * A paint-only frame around a cutout, for the host to style. DESIGN.md
+   * argues why the hole needs one and what it paints by default under **The
+   * halo** and **Under forced colors the scrim keeps its dimming, and
+   * everything else gets an edge**, and that it cannot get between the user
+   * and an open hole under **Paint only, and outside the hole by
+   * construction**.
    */
   private readonly haloLayer: HTMLElement | undefined
   /** What the halos do during a morph; `undefined` on a scrim that draws none. */
@@ -228,6 +229,7 @@ export class Scrim {
       left: '0',
       top: '0',
       background: 'var(--leko-scrim-color, rgb(0 0 0 / 0.45))',
+      forcedColorAdjust: 'none',
       zIndex: 'var(--leko-z, 9999)',
       // This element paints and nothing else. The blocking is done beside it,
       // for the reason set out on `blocking`.
@@ -722,7 +724,7 @@ export class Scrim {
       Object.assign(el.style, {
         position: 'absolute',
         pointerEvents: 'none',
-        outline: 'var(--leko-halo-outline, none)',
+        outline: 'var(--leko-halo-outline, 2px solid transparent)',
         outlineOffset: 'var(--leko-halo-offset, 0px)',
         boxShadow: 'var(--leko-halo-shadow, none)',
         opacity: '0',

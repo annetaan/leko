@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
+import { commands } from 'vitest/browser'
 
 import { type Cutout, ease } from './geometry.js'
 import { Scrim } from './scrim.js'
@@ -10,8 +11,9 @@ import type { Surface } from './surface.js'
 
 const scrims: Scrim[] = []
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
+  await commands.forcedColors(false)
   vi.restoreAllMocks()
   for (const scrim of scrims.splice(0)) scrim.destroy()
   for (const restore of gutters.splice(0)) restore()
@@ -349,4 +351,21 @@ test('a dip gives the follow back when it ends', async () => {
   port.dispatchEvent(new Event('scroll'))
   await tick()
   expect(asked).toBeGreaterThan(during)
+})
+
+test.runIf(CSS.supports('forced-color-adjust: none'))(
+  'the scrim opts out of forced colors where the engine knows the property',
+  () => {
+    const scrim = mountScrim()
+    expect(scrim.element.style.forcedColorAdjust).toBe('none')
+    expect(document.querySelector<HTMLElement>('.leko-blocking')!.style.forcedColorAdjust).toBe('')
+  },
+)
+
+test('under forced colors the scrim still dims with its own colour', async (ctx) => {
+  if (!(await commands.forcedColors(true))) {
+    ctx.skip('this engine repaints nothing under forced colors')
+  }
+  const scrim = mountScrim()
+  expect(getComputedStyle(scrim.element).backgroundColor).toBe('rgba(0, 0, 0, 0.45)')
 })

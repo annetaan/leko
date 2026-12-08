@@ -32,6 +32,7 @@ import { styledTour } from './styled-tour.js'
 import { svgTarget } from './svg-target.js'
 import { targetNotThereYet } from './target-not-there-yet.js'
 import { twoStories } from './two-stories.js'
+import { underForcedColors } from './under-forced-colors.js'
 import { wayOutOnTop } from './way-out-on-top.js'
 import { whichMatch } from './which-match.js'
 
@@ -44,6 +45,7 @@ export const cases: Case[] = [
   lookThenUse,
   styledTour,
   haloFollows,
+  underForcedColors,
   formValidation,
   nextControl,
   asyncCompletion,

@@ -66,6 +66,11 @@ the halo is the element Leko puts there for a page to style —
 In the second rule, the holes a step only shows glow quieter than the hole it
 opened, which carries `data-open`.
 
+Until a page sets it, the outline is transparent. Forced colors paints it, so
+a user with a contrast theme sees an edge round each hole, and a page that sets
+`--leko-halo-outline: none` takes that edge away —
+[Under forced colors the scrim keeps its dimming, and everything else gets an edge](https://github.com/annetaan/leko/blob/main/DESIGN.md#under-forced-colors-the-scrim-keeps-its-dimming-and-everything-else-gets-an-edge).
+
 - **What the ring does while its hole moves to the next step** is
   [`halo`](../../reference/create-leko/#halo).
 

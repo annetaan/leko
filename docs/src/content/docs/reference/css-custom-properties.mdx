@@ -59,17 +59,21 @@ The [styled tour](../../examples/styled-tour/) sets `--leko-scrim-color`.
 
 ## The halo
 
-| Property              | Default | Sets             |
-| --------------------- | ------- | ---------------- |
-| `--leko-halo-outline` | `none`  | `outline`        |
-| `--leko-halo-offset`  | `0px`   | `outline-offset` |
-| `--leko-halo-shadow`  | `none`  | `box-shadow`     |
-| `--leko-halo-fade`    | `160ms` | `transition`     |
+| Property              | Default                 | Sets             |
+| --------------------- | ----------------------- | ---------------- |
+| `--leko-halo-outline` | `2px solid transparent` | `outline`        |
+| `--leko-halo-offset`  | `0px`                   | `outline-offset` |
+| `--leko-halo-shadow`  | `none`                  | `box-shadow`     |
+| `--leko-halo-fade`    | `160ms`                 | `transition`     |
 
 Each hole the step cuts gets a `.leko-halo` frame of its own, on the hole's box
 and with its radius. The frame is transparent and catches no pointer, and with
-every default it paints nothing, so the halo is there only once a host sets one
-of these. The hole the step opened carries `data-open`, so
+every default it paints nothing outside forced colors, so the halo is there
+only once a host sets one of these. Under forced colors the browser paints the
+transparent outline in a system colour, and it marks each hole; `none` takes
+that edge away —
+[Under forced colors the scrim keeps its dimming, and everything else gets an edge](https://github.com/annetaan/leko/blob/main/DESIGN.md#under-forced-colors-the-scrim-keeps-its-dimming-and-everything-else-gets-an-edge).
+The hole the step opened carries `data-open`, so
 `.leko-halo[data-open]` or `.leko-halo:not([data-open])` styles it apart from
 the holes the step only shows. A negative offset or an inset shadow paints over
 the target, and a host that writes one is choosing that.
@@ -94,7 +98,7 @@ sets the outline and the shadow under `halo: 'follow'`.
 | `--leko-message-color`     | `#16181d`                            | `color`         |
 | `--leko-message-font`      | `500 14px/1.5 system-ui, sans-serif` | `font`          |
 | `--leko-message-padding`   | `12px 16px`                          | `padding`       |
-| `--leko-message-border`    | `none`                               | `border`        |
+| `--leko-message-border`    | `1px solid transparent`              | `border`        |
 | `--leko-message-radius`    | `8px`                                | `border-radius` |
 | `--leko-message-shadow`    | `0 6px 24px rgb(0 0 0 / 0.28)`       | `box-shadow`    |
 | `--leko-message-max-width` | `min(320px, calc(100vw - 32px))`     | `max-width`     |
@@ -104,9 +108,11 @@ instruction inside it inherits the colour and the font; the reason a step
 refused and the next control set their own, below. The box is as wide as its
 content, up to `--leko-message-max-width`.
 
-The border's `none` is written out rather than left alone because the box is a
-popover, and the browser's own stylesheet gives a popover a solid border in the
-text colour.
+The border is written out rather than left alone because the box is a popover,
+and the browser's own stylesheet gives a popover a solid border in the text
+colour. The default is transparent rather than `none` so that forced colors has
+a border to paint —
+[Under forced colors the scrim keeps its dimming, and everything else gets an edge](https://github.com/annetaan/leko/blob/main/DESIGN.md#under-forced-colors-the-scrim-keeps-its-dimming-and-everything-else-gets-an-edge).
 
 The [styled tour](../../examples/styled-tour/)
 sets the background, the colour, the border, the radius, and a shadow with an
@@ -139,7 +145,8 @@ space above it.
 These style `.leko-message-next`, the button at the foot of the message on a
 step that declares no `awaits`. It is pushed to the end of the line, and the
 gap is the space above it. What it reads is
-[`nextLabel`](../create-leko/#nextlabel).
+[`nextLabel`](../create-leko/#nextlabel). The button carries a 1px transparent
+border of Leko's own, with no property of its own, which forced colors paints.
 
 The [styled tour](../../examples/styled-tour/)
 sets the background and the colour.
@@ -178,7 +185,9 @@ and
 | `--leko-close-z`       | `10001`                              | `z-index`       |
 
 The first six style `.leko-close-control`, the button that ends the tour. What
-it reads is [`closeLabel`](../create-leko/#closelabel).
+it reads is [`closeLabel`](../create-leko/#closelabel). The button carries a 1px
+transparent border of Leko's own, with no property of its own, which forced
+colors paints.
 
 `--leko-close-z` is on its container, `.leko-close`, and is consulted only where
 the top layer is unavailable. The default is above `--leko-message-z`. Where

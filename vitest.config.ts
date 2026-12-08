@@ -1,5 +1,6 @@
 import { playwright } from '@vitest/browser-playwright'
 import { defineConfig } from 'vitest/config'
+import type { BrowserCommand } from 'vitest/node'
 
 // Ten projects, and what puts a test in each — ONBOARDING.md, **Which Vitest
 // project a new test belongs in**. The tour's three browser projects are never
@@ -24,6 +25,21 @@ const browsers = () => ({
   instances: [{ browser: 'chromium' }, { browser: 'firefox' }, { browser: 'webkit' }],
 })
 
+// Answers whether this engine repaints under forced colors, read from an
+// element of its own so the answer cannot depend on Leko. Playwright's WebKit
+// matches the media query and repaints nothing: spike/under-forced-colors/.
+const forcedColors: BrowserCommand<[on: boolean]> = async (ctx, on) => {
+  await ctx.page.emulateMedia({ forcedColors: on ? 'active' : 'none' })
+  return (await ctx.frame()).evaluate(() => {
+    const probe = document.createElement('div')
+    probe.style.border = '1px solid transparent'
+    document.body.append(probe)
+    const repaints = getComputedStyle(probe).borderTopColor !== 'rgba(0, 0, 0, 0)'
+    probe.remove()
+    return repaints
+  })
+}
+
 export default defineConfig({
   // The `development` export condition, so a test never passes against a stale
   // dist/.
@@ -38,7 +54,7 @@ export default defineConfig({
           // goes to the browsers by default, which is where a test of this
           // package belongs unless it asks for nothing from one.
           exclude: ['packages/spotlight/src/geometry.test.ts'],
-          browser: browsers(),
+          browser: { ...browsers(), commands: { forcedColors } },
         },
       },
       {
