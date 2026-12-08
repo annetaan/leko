@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'vitest'
+import { commands } from 'vitest/browser'
 
 import type { Cutout, Rect, Room } from './geometry.js'
 import { Message } from './message.js'
@@ -9,9 +10,10 @@ import { MESSAGE_ANCHOR } from './scrim.js'
 
 const made: { remove(): void }[] = []
 
-afterEach(() => {
+afterEach(async () => {
   for (const el of made.splice(0)) el.remove()
   document.documentElement.dir = ''
+  await commands.forcedColors(false)
 })
 
 const anchors =
@@ -272,4 +274,31 @@ test.runIf(anchors)('a box is measured free of the side the last step held', () 
   hole = row(room.height - free - GAP - 40)
   message.show(long, [shown(hole)], GAP, bare(room), at)
   expect(told.at(-1)).toBe('bottom')
+})
+
+/** A docked box with a next control, and the two elements a test reads. */
+const edged = () => {
+  const message = new Message(() => {})
+  made.push({ remove: () => message.destroy() })
+  const root = document.documentElement
+  const room = { x: 0, y: 0, width: root.clientWidth, height: root.clientHeight }
+  message.show({ ...content, next: 'Next' }, [], GAP, bare(room))
+  return [message.element, message.element.querySelector<HTMLElement>('.leko-message-next')!]
+}
+
+test('the box and its next control carry a transparent border until a host asks for another', () => {
+  for (const el of edged()) {
+    const style = getComputedStyle(el)
+    expect(style.borderTopWidth).toBe('1px')
+    expect(style.borderTopColor).toBe('rgba(0, 0, 0, 0)')
+  }
+})
+
+test('under forced colors the box and its next control are edged', async (ctx) => {
+  if (!(await commands.forcedColors(true))) {
+    ctx.skip('this engine repaints nothing under forced colors')
+  }
+  for (const el of edged()) {
+    expect(getComputedStyle(el).borderTopColor).not.toBe('rgba(0, 0, 0, 0)')
+  }
 })

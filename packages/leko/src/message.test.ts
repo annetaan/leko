@@ -92,14 +92,17 @@ test('the step message is on screen, and above the scrim', async () => {
   expect(hit?.closest('.leko-message')).toBe(el)
 })
 
-test('the box carries no border until a host asks for one', async () => {
+test("the box's border is transparent until a host asks for another", async () => {
   box('target', { left: '100px', top: '100px', width: '160px', height: '48px' })
   start([{ id: 'one', target: { elements: 'button', interactive: true }, message: 'Press it.' }])
   await framed()
 
-  // `message.ts` says why the border the UA stylesheet gives every popover has
-  // to be taken off.
-  expect(getComputedStyle(message()!).borderTopWidth).toBe('0px')
+  // Never the popover's UA rim, for the reason the `Message` constructor
+  // gives, and transparent for the one DESIGN.md gives under **Under forced
+  // colors the scrim keeps its dimming, and everything else gets an edge**.
+  const style = getComputedStyle(message()!)
+  expect(style.borderTopWidth).toBe('1px')
+  expect(style.borderTopColor).toBe('rgba(0, 0, 0, 0)')
 })
 
 test('a step with nothing to say and a signal to wait for shows nothing', async () => {

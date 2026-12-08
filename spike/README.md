@@ -35,6 +35,7 @@ tell you what you are allowed to assume.
 | [`a-hole-at-partial-opacity/`](a-hole-at-partial-opacity/) | Does a mask hole at partial opacity dim the hole by that much, alone and where two overlap? |
 | [`a-render-before-the-frame/`](a-render-before-the-frame/) | Does a render beat the next frame? |
 | [`an-anchored-box-out-of-room/`](an-anchored-box-out-of-room/) | Where does an anchored box go once the side it is on has no room, and can it be kept from sliding onto the hole? |
+| [`under-forced-colors/`](under-forced-colors/) | Under forced colors, does a masked translucent layer keep its colour and its hole, and are a transparent border and a transparent outline painted? |
 | [`the-support-floor/`](the-support-floor/) | Can this browser run Leko? |
 
 ## Reading them

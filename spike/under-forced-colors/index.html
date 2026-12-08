@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What does forced colors do to a masked layer, a transparent border and a transparent outline?</title>
+<style>
+  body { margin: 0; padding: 20px 24px 40px; font: 14px/22px system-ui, sans-serif; background: #fff; color: #000; }
+  h1 { font-size: 17px; line-height: 26px; margin: 0 0 6px; }
+  p  { margin: 0 0 10px; max-width: 70ch; }
+  code { font-family: ui-monospace, monospace; font-size: 12px; }
+  #lines { font: 12px/18px ui-monospace, monospace; margin: 12px 0 0; white-space: pre-wrap; }
+
+  /*
+   * Every case sits at a fixed place on one white ground, so the pixel read
+   * below knows where to look and what the ground is.
+   */
+  .stage { position: relative; width: 760px; height: 300px; background: #fff; }
+  .stage > * { position: absolute; box-sizing: border-box; margin: 0; }
+
+  /* Dimmed the way the tour dims, in its default colour. */
+  .layer { width: 200px; height: 120px; background: rgb(0 0 0 / 0.45); top: 10px; }
+  #plain-layer { left: 10px; }
+  #kept-layer { left: 230px; forced-color-adjust: none; }
+
+  .box { width: 120px; height: 40px; padding: 0 8px; font: 12px/38px system-ui, sans-serif; }
+  #border-div { left: 450px; top: 10px; border: 1px solid transparent; }
+  #border-button { left: 600px; top: 10px; border: 1px solid transparent; }
+  #outline-div { left: 450px; top: 80px; border: 0; outline: 2px solid transparent; }
+  #outline-button { left: 600px; top: 80px; border: 0; outline: 2px solid transparent; }
+  #shadow { left: 450px; top: 160px; border: 0; box-shadow: 0 0 0 6px red; }
+
+  /*
+   * A shown popover leaves the stage for the top layer, so it is placed in
+   * the viewport where the stage's last slot would be; `read` measures it
+   * wherever it lands.
+   */
+  #popover-box {
+    position: fixed; inset: auto; width: 120px; height: 40px; padding: 0 8px;
+    font: 12px/38px system-ui, sans-serif; border: 1px solid transparent;
+    overflow: visible;
+  }
+</style>
+</head>
+<body>
+
+<h1>What does forced colors do to a masked layer, a transparent border and a transparent outline?</h1>
+<p>
+  Under a Windows contrast theme, or DevTools' Rendering panel with
+  <code>forced-colors: active</code>, the browser repaints the page in system
+  colours. Two dimmed layers, each cut with one hole the way Leko's scrim cuts
+  it, one of them with <code>forced-color-adjust: none</code>; boxes with a
+  transparent border and a transparent outline; a shown popover with a
+  transparent border; a box with a red shadow. Opened by hand the page reads
+  the computed values, and the pixels are judged by eye. <code>run.mjs</code>
+  hands the page a screenshot of itself and the page reads the pixels.
+</p>
+
+<div class="stage" id="stage">
+  <div class="layer" id="plain-layer"></div>
+  <div class="layer" id="kept-layer"></div>
+  <div class="box" id="border-div">div, border</div>
+  <button type="button" class="box" id="border-button">button, border</button>
+  <div class="box" id="outline-div">div, outline</div>
+  <button type="button" class="box" id="outline-button">button, outline</button>
+  <div class="box" id="shadow">div, shadow</div>
+</div>
+<div id="popover-box" popover="manual">popover, border</div>
+
+<div id="lines"></div>
+
+<script>
+  // --- The mask, as `maskLayers` and `holeImage` in
+  // packages/spotlight/src/geometry.ts write it for one cutout inside the
+  // surface, which `clipToSurface` leaves as it is.
+
+  const round = (n) => Math.round(n * 100) / 100
+  const HOLE = { x: 60, y: 30, width: 80, height: 60, radius: 8 }
+
+  function holeImage(cutout) {
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${round(cutout.width)}" height="${round(cutout.height)}">` +
+      `<rect x="0" y="0" width="${round(cutout.width)}" height="${round(cutout.height)}" rx="${round(cutout.radius)}" fill="black"/></svg>`
+    return `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`
+  }
+
+  // Written as `Scrim.paint` writes it: unprefixed, camel-cased, at once.
+  for (const id of ['plain-layer', 'kept-layer']) {
+    Object.assign(document.getElementById(id).style, {
+      maskImage: `linear-gradient(black, black), ${holeImage(HOLE)}`,
+      maskPosition: `0 0, ${HOLE.x}px ${HOLE.y}px`,
+      maskComposite: 'subtract, add',
+      maskRepeat: 'no-repeat',
+    })
+  }
+
+  const popover = document.getElementById('popover-box')
+  const stage = document.getElementById('stage').getBoundingClientRect()
+  Object.assign(popover.style, { left: `${stage.left + 600}px`, top: `${stage.top + 160}px` })
+  popover.showPopover()
+
+  const el = (id) => document.getElementById(id)
+  const style = (id) => getComputedStyle(el(id))
+
+  // --- What the page asks. Each case says what to read from the style, and,
+  // given a pixel reader, what the screenshot says.
+
+  // A channel this far from the ground's is not the ground.
+  const DIFFERS = 40
+  const differs = (a, b) => a.some((c, i) => Math.abs(c - b[i]) > DIFFERS)
+
+  const layer = (id, name) => ({
+    name,
+    computed: () => `background-color ${style(id).backgroundColor}`,
+    pixels: (at, ground) => {
+      const r = el(id).getBoundingClientRect()
+      const off = at(r.left + 20, r.top + 20)
+      const inHole = at(r.left + HOLE.x + HOLE.width / 2, r.top + HOLE.y + HOLE.height / 2)
+      const dims = differs(off, ground)
+      const cut = dims && !differs(inHole, ground)
+      return `${dims ? 'dims' : 'dims nothing'} (${off.join(',')}), hole ${dims ? (cut ? 'cut' : 'not cut') : 'not judged'} (${inHole.join(',')})`
+    },
+  })
+
+  // A transparent border shows the box's own background under it, so it is
+  // painted where its pixel differs from the one just inside.
+  const border = (id, name) => ({
+    name,
+    computed: () => `border-top-color ${style(id).borderTopColor}`,
+    pixels: (at) => {
+      const r = el(id).getBoundingClientRect()
+      const edge = at(r.left + r.width / 2, r.top)
+      const inside = at(r.left + r.width / 2, r.top + 4)
+      return `${differs(edge, inside) ? 'painted' : 'not painted'} (${edge.join(',')} against ${inside.join(',')})`
+    },
+  })
+
+  // An outline sits outside the box, so it is painted where its pixel differs
+  // from the ground.
+  const outline = (id, name) => ({
+    name,
+    computed: () => `outline-color ${style(id).outlineColor}`,
+    pixels: (at, ground) => {
+      const r = el(id).getBoundingClientRect()
+      const ring = at(r.left + r.width / 2, r.top - 1)
+      return `${differs(ring, ground) ? 'painted' : 'not painted'} (${ring.join(',')})`
+    },
+  })
+
+  const cases = [
+    layer('plain-layer', 'layer'),
+    layer('kept-layer', 'layer, forced-color-adjust: none'),
+    border('border-div', 'div, 1px transparent border'),
+    border('border-button', 'button, 1px transparent border'),
+    outline('outline-div', 'div, 2px transparent outline'),
+    outline('outline-button', 'button, 2px transparent outline'),
+    border('popover-box', 'popover, 1px transparent border'),
+    {
+      name: 'div, 6px red box-shadow',
+      computed: () => `box-shadow ${style('shadow').boxShadow}`,
+      pixels: (at, ground) => {
+        const r = el('shadow').getBoundingClientRect()
+        const ring = at(r.left + r.width / 2, r.top - 3)
+        return `${differs(ring, ground) ? 'painted' : 'not painted'} (${ring.join(',')})`
+      },
+    },
+  ]
+
+  function report(at) {
+    const ground = at && at(stage.left + 740, stage.top + 280)
+    const lines = [
+      `(forced-colors: active) ${matchMedia('(forced-colors: active)').matches ? 'matches' : 'does not match'}`,
+      `forced-color-adjust ${CSS.supports('forced-color-adjust: none') ? 'known' : 'unknown'}`,
+      ...cases.map((c) =>
+        `${c.name}: ${c.computed()}; ${at ? c.pixels(at, ground) : 'pixels judged by eye'}`),
+    ]
+    el('lines').textContent = lines.join('\n')
+    return { ua: navigator.userAgent, lines }
+  }
+
+  async function read(dataUrl) {
+    const img = new Image()
+    img.src = dataUrl
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const g = canvas.getContext('2d', { willReadFrequently: true })
+    g.drawImage(img, 0, 0)
+    const data = g.getImageData(0, 0, canvas.width, canvas.height).data
+    const scale = canvas.width / innerWidth
+    const at = (x, y) => {
+      const i = (Math.round(y * scale) * canvas.width + Math.round(x * scale)) * 4
+      return [data[i], data[i + 1], data[i + 2]]
+    }
+    return report(at)
+  }
+
+  report(undefined)
+  matchMedia('(forced-colors: active)').addEventListener('change', () => report(undefined))
+
+  window.spikeUnderForcedColors = { read }
+</script>
+</body>
+</html>

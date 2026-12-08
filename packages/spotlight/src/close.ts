@@ -66,7 +66,7 @@ export class Close {
       this.control.type = 'button'
       this.control.textContent = label
       Object.assign(this.control.style, {
-        border: '0',
+        border: '1px solid transparent',
         cursor: 'pointer',
         padding: 'var(--leko-close-padding, 6px 14px)',
         borderRadius: 'var(--leko-close-radius, 6px)',
