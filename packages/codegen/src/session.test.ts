@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import * as is from 'typescript-7/unstable/ast/is'
@@ -202,6 +202,25 @@ describe.each<[string, Compiler]>([
     writeFileSync(config, JSON.stringify({ compilerOptions, include: ['src', 'extra'] }), 'utf8')
     session.update({ changed: [], created: [config], deleted: [] })
     expect(named(session)).toEqual(['extra', 'first'])
+  })
+
+  it('gathers a call from a file that cannot resolve @annetaan/leko itself', () => {
+    const app = tempProject()
+    const feature = mkdtempSync(join(tmpdir(), 'leko-feature-'))
+    const config = join(app, 'tsconfig.json')
+    const { compilerOptions } = JSON.parse(readFileSync(config, 'utf8'))
+    const include = ['src', relative(app, feature)]
+    writeFileSync(config, JSON.stringify({ compilerOptions, include }), 'utf8')
+    writeFileSync(join(app, 'src', 'main.ts'), `${reporting('in-app')}export { leko }\n`, 'utf8')
+    const tour = relative(feature, join(app, 'src', 'main'))
+    writeFileSync(
+      join(feature, 'save.ts'),
+      `import { leko } from '${tour}'\nleko.reached('in-feature')\n`,
+      'utf8',
+    )
+    const { signals, unread } = open(config).scan()
+    expect(signals.map((signal) => signal.name)).toEqual(['in-app', 'in-feature'])
+    expect(unread).toEqual([])
   })
 
   it('reads edits in one project while another it references has lost its tsconfig', () => {
