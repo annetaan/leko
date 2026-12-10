@@ -7,10 +7,10 @@ import { layoutViewport } from './surface.js'
 // What `glide.ts` does that the geometry cannot be asked. The line is purity
 // rather than mode: which offset puts a box in the middle of a port, how long
 // a trip over a distance takes and how a curve is shaped are `scrollDelta`,
-// `scrollStages`, `glideDuration`, `ease` and `clamp`, asked of the numbers in
+// `scrollStages`, `glideDuration`, `ease` and `within`, asked of the numbers in
 // `geometry.test.ts`. What is asked here is the half that reads the page to
 // decide where the box goes — the walk along the surface chain, the client box
-// of a port, a computed `scroll-margin`, the limit a destination is clamped to
+// of a port, a computed `scroll-margin`, the reach a destination is held within
 // — and the frame loop that takes it there. DESIGN.md argues all of it under
 // **Bringing a target into view**.
 //
@@ -42,6 +42,7 @@ const mounted: Element[] = []
 afterEach(() => {
   vi.useRealTimers()
   for (const el of mounted.splice(0)) el.remove()
+  document.documentElement.removeAttribute('dir')
   window.scrollTo(0, 0)
 })
 
@@ -558,4 +559,200 @@ test("a nested panel's port is its own client box, whatever the room", () => {
   const port = panel.getBoundingClientRect()
   expect(middleOf(row)).toBeCloseTo(port.top + port.height / 2, -1)
   expect(middleOf(row)).toBeCloseTo(roomRect(room).height / 2, -1)
+})
+
+// Right to left. A right-to-left surface's offset across runs from minus its
+// limit to zero, and a destination is held within that — DESIGN.md, **A
+// right-to-left surface scrolls from its right edge, and its layers are pinned
+// there**. Where the page was taken for one that runs from zero, every
+// destination across came out as zero: the start, and the target lost.
+
+/** A right-to-left page 3000px across and down, with a button placed from its start edge. */
+function rightToLeftPage(): (inline: number, top: number) => HTMLElement {
+  document.documentElement.dir = 'rtl'
+  const wide = add(document.createElement('div'))
+  Object.assign(wide.style, { position: 'relative', width: '3000px', height: '3000px' })
+  return (inline, top) => {
+    const el = add(document.createElement('button'), wide)
+    Object.assign(el.style, {
+      position: 'absolute',
+      insetInlineStart: `${inline}px`,
+      top: `${top}px`,
+      width: '120px',
+      height: '40px',
+    })
+    return el
+  }
+}
+
+/** Whether `el` is whole inside `port`, both on screen. */
+const inside = (el: Element, port: DOMRect): boolean => {
+  const r = el.getBoundingClientRect()
+  return (
+    r.left >= port.left && r.right <= port.right && r.top >= port.top && r.bottom <= port.bottom
+  )
+}
+
+const screen = (): DOMRect => {
+  const { width, height } = layoutViewport()
+  return new DOMRect(0, 0, width, height)
+}
+
+test('a right-to-left page keeps its sideways offset when the target only needs bringing up', async () => {
+  vi.useFakeTimers()
+  const place = rightToLeftPage()
+  // From the right edge, 1000px in, the screen shows what lies 1000px to
+  // 1000px and its own width in from the start edge; this lies inside that.
+  const card = place(1020, 2000)
+  window.scrollTo(-1000, 0)
+  expect(window.scrollX).toBe(-1000)
+
+  const glide = watch(bringIntoView([card], 0, DURATION, 'direct', ease, viewport()))
+  await until(glide.settled, past(STAGE) + 40, 'the glide never settled')
+  expect(window.scrollX).toBe(-1000)
+  expect(inside(card, screen())).toBe(true)
+  expect(middleOf(card)).toBeCloseTo(document.documentElement.clientHeight / 2, -1)
+})
+
+test('a target to the left of a right-to-left page is reached', async () => {
+  vi.useFakeTimers()
+  const place = rightToLeftPage()
+  const card = place(2800, 100)
+
+  const glide = watch(bringIntoView([card], 0, DURATION, 'direct', ease, viewport()))
+  await until(glide.settled, past(STAGE) + 40, 'the glide never settled')
+  expect(window.scrollX).toBeLessThan(0)
+  expect(inside(card, screen())).toBe(true)
+})
+
+test('a staged scroll reaches a target inside a right-to-left panel', async () => {
+  vi.useFakeTimers()
+  add(spacer())
+  const panel = add(document.createElement('div'))
+  Object.assign(panel.style, {
+    position: 'relative',
+    width: '200px',
+    height: '200px',
+    overflow: 'auto',
+    direction: 'rtl',
+  })
+  const content = add(document.createElement('div'), panel)
+  Object.assign(content.style, { position: 'relative', width: '900px', height: '900px' })
+  const deep = add(document.createElement('button'), content)
+  Object.assign(deep.style, {
+    position: 'absolute',
+    insetInlineStart: '700px',
+    top: '500px',
+    width: '120px',
+    height: '40px',
+  })
+  add(spacer())
+
+  const glide = watch(bringIntoView([deep], 0, DURATION, 'staged', ease, viewport()))
+  await until(glide.settled, past(STAGE) * 2 + 40, 'the staged glide never settled')
+  expect(panel.scrollLeft).toBeLessThan(0)
+  const port = panel.getBoundingClientRect()
+  expect(
+    inside(deep, new DOMRect(port.left, port.top, panel.clientWidth, panel.clientHeight)),
+  ).toBe(true)
+  expect(inside(deep, screen())).toBe(true)
+})
+
+test('a staged scroll through a right-to-left panel with a gutter on both edges reaches the panel inside it', async () => {
+  // Chromium's range across such a panel ends short of 0, so an outer stage
+  // aimed at 0 read its own end as the viewer taking over and the inner stage
+  // never ran — DESIGN.md, **A right-to-left surface scrolls from its right
+  // edge, and its layers are pinned there**.
+  vi.useFakeTimers()
+  const sheet = add(document.createElement('style'), document.head)
+  sheet.textContent = '.guttered::-webkit-scrollbar { width: 15px; height: 15px }'
+  mounted.push(sheet)
+  const outer = add(document.createElement('div'))
+  outer.className = 'guttered'
+  Object.assign(outer.style, {
+    position: 'relative',
+    width: '300px',
+    height: '300px',
+    overflow: 'auto',
+    border: '7px solid black',
+    padding: '11px',
+    direction: 'rtl',
+  })
+  outer.style.setProperty('scrollbar-gutter', 'stable both-edges')
+  const content = add(document.createElement('div'), outer)
+  Object.assign(content.style, { position: 'relative', width: '900px', height: '400px' })
+  const inner = add(document.createElement('div'), content)
+  Object.assign(inner.style, {
+    position: 'absolute',
+    insetInlineStart: '10px',
+    top: '20px',
+    width: '200px',
+    height: '150px',
+    overflow: 'auto',
+  })
+  const tall = add(document.createElement('div'), inner)
+  Object.assign(tall.style, { position: 'relative', height: '900px' })
+  const deep = add(document.createElement('button'), tall)
+  Object.assign(deep.style, {
+    position: 'absolute',
+    insetInlineStart: '10px',
+    top: '700px',
+    width: '80px',
+    height: '30px',
+  })
+  outer.scrollTo({ left: -1e6, top: 0, behavior: 'instant' })
+
+  const glide = watch(bringIntoView([deep], 0, DURATION, 'staged', ease, viewport()))
+  await until(glide.settled, past(STAGE) * 3 + 80, 'the staged glide never settled')
+  expect(inner.scrollTop).toBeGreaterThan(0)
+  const d = deep.getBoundingClientRect()
+  expect(document.elementFromPoint(d.left + d.width / 2, d.top + d.height / 2)).toBe(deep)
+})
+
+/** One frame of the real clock. */
+const realFrame = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => done()))
+
+test('a step with nothing to move writes nothing to a port, right to left as left to right', async () => {
+  // On the real clock: a smooth scroll of the host's own runs on it. Where the
+  // end of a right-to-left range was asked of the port by writing to it, the
+  // page heard a scroll nobody made and the host's scroll froze part-way.
+  for (const direction of ['ltr', 'rtl'] as const) {
+    const sign = direction === 'rtl' ? -1 : 1
+    const panel = add(document.createElement('div'))
+    Object.assign(panel.style, {
+      position: 'relative',
+      width: '300px',
+      height: '200px',
+      overflow: 'auto',
+      direction,
+    })
+    const content = add(document.createElement('div'), panel)
+    Object.assign(content.style, { position: 'relative', width: '900px', height: '200px' })
+    const card = add(document.createElement('button'), content)
+    Object.assign(card.style, {
+      position: 'absolute',
+      insetInlineStart: '250px',
+      top: '50px',
+      width: '80px',
+      height: '30px',
+    })
+    panel.scrollTo({ left: sign * 100, behavior: 'instant' })
+    await realFrame()
+
+    let heard = 0
+    panel.addEventListener('scroll', () => heard++)
+    for (const mode of ['direct', 'staged'] as const) {
+      expect(bringIntoView([card], 0, 300, mode, ease, viewport()), direction).toBeUndefined()
+    }
+    await realFrame()
+    await realFrame()
+    expect(heard, direction).toBe(0)
+
+    panel.scrollTo({ left: sign * 200, behavior: 'smooth' })
+    await realFrame()
+    await realFrame()
+    expect(bringIntoView([card], 0, 300, 'staged', ease, viewport()), direction).toBeUndefined()
+    for (let n = 0; n < 120 && panel.scrollLeft !== sign * 200; n++) await realFrame()
+    expect(panel.scrollLeft, direction).toBe(sign * 200)
+  }
 })

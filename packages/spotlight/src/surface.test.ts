@@ -4,8 +4,10 @@ import {
   chainOf,
   originOf,
   rectWithin,
+  rightToLeft,
   roomIn,
   sameSurface,
+  scrollportOf,
   type Surface,
   surfaceChain,
 } from './surface.js'
@@ -22,6 +24,8 @@ afterEach(() => {
   // The tests below scroll the page to ask where a scrolled document's space
   // begins, and the next test is entitled to a page at the top.
   window.scrollTo(0, 0)
+  document.documentElement.removeAttribute('dir')
+  document.body.removeAttribute('dir')
 })
 
 function make(style: Partial<CSSStyleDeclaration>, parent: Element = document.body): HTMLElement {
@@ -239,6 +243,160 @@ test('a scroller inside a scroller has a space of its own, and it begins the sam
   // wrong one of them has somewhere to go wrong.
   beginsAt({ kind: 'scroller', element: inner }, marker)
   placedAt(deep, { kind: 'scroller', element: inner }, marker)
+})
+
+// --- right to left
+//
+// A right-to-left surface scrolls from its right edge, and its space begins at
+// the left edge of what can be scrolled to — DESIGN.md, **A right-to-left
+// surface scrolls from its right edge, and its layers are pinned there**. The
+// page says where that edge is: scrolled all the way left, it is the port's own
+// left edge, and the content keeps its distance from it however far the port
+// goes back. Nothing here asks `originOf` what it is being checked against.
+
+/**
+ * Where the left edge of what `port` scrolls is on screen, for each offset
+ * across in `at`, held against `content`: read once scrolled all the way left,
+ * where that edge is the port's own, and carried by `content` from there.
+ */
+function leftEdges(
+  content: Element,
+  portLeft: () => number,
+  scroll: (x: number) => void,
+  at: readonly number[],
+): { x: number; edge: number }[] {
+  scroll(-1e6)
+  const gap = content.getBoundingClientRect().left - portLeft()
+  return at.map((x) => {
+    scroll(x)
+    return { x, edge: content.getBoundingClientRect().left - gap }
+  })
+}
+
+const scrollPage = (x: number): void => window.scrollTo(x, 400)
+
+/** `dir` written on `el`, or taken off it for `null`. */
+const writeDir = (el: HTMLElement, dir: string | null): void => {
+  if (dir === null) el.removeAttribute('dir')
+  else el.dir = dir
+}
+
+test("a right-to-left document's space begins at its content's left edge", () => {
+  document.documentElement.dir = 'rtl'
+  const wide = make({ width: '3000px', height: '3000px' })
+  const marker = mounted[mounted.push(atOrigin(document.body)) - 1]!
+  const flowing = make({ position: 'absolute', right: '1400.5px', top: '620.25px' })
+  const page: Surface = { kind: 'document' }
+
+  const edges = leftEdges(wide, () => 0, scrollPage, [-1e6, -1000, 0])
+  for (const { x, edge } of edges) {
+    scrollPage(x)
+    const origin = originOf(page)
+    expect(origin.x).toBeCloseTo(edge, 2)
+    expect(origin.y).toBeCloseTo(marker.getBoundingClientRect().top, 2)
+    expect(rectWithin(flowing, page).x).toBeCloseTo(flowing.getBoundingClientRect().left - edge, 2)
+  }
+})
+
+test("a right-to-left scroller's space begins at its content's left edge", () => {
+  const panel = make({
+    position: 'relative',
+    width: '200px',
+    height: '120px',
+    overflow: 'auto',
+    border: '7px solid black',
+    padding: '11px',
+    direction: 'rtl',
+  })
+  const content = make({ width: '900px', height: '900px' }, panel)
+  const marker = atOrigin(panel)
+  const deep = make({ position: 'absolute', right: '90.5px', top: '410.25px' }, panel)
+  const inPanel: Surface = { kind: 'scroller', element: panel }
+  const portLeft = (): number => panel.getBoundingClientRect().left + panel.clientLeft
+  const scroll = (x: number): void => panel.scrollTo(x, 90)
+
+  for (const { x, edge } of leftEdges(content, portLeft, scroll, [-1e6, -300, 0])) {
+    scroll(x)
+    const origin = originOf(inPanel)
+    expect(origin.x).toBeCloseTo(edge, 2)
+    expect(origin.y).toBeCloseTo(marker.getBoundingClientRect().top, 2)
+    expect(rectWithin(deep, inPanel).x).toBeCloseTo(deep.getBoundingClientRect().left - edge, 2)
+  }
+})
+
+test("a right-to-left scroller's space begins past what its scrollbar takes on either side", () => {
+  // `spike/a-right-to-left-scroll/`, question 7, asked of the functions. What
+  // the page says is where an absolutely positioned box lands: at `left: 0`,
+  // the port's left edge moved by the panel's offset, and pinned `right: 0` as
+  // wide as what scrolls, the layer's.
+  const sheet = document.createElement('style')
+  sheet.textContent = '.barred::-webkit-scrollbar { width: 15px; height: 15px }'
+  document.head.append(sheet)
+  mounted.push(sheet)
+  for (const gutter of ['auto', 'stable both-edges']) {
+    const panel = make({
+      position: 'relative',
+      width: '200px',
+      height: '120px',
+      overflow: 'auto',
+      border: '7px solid black',
+      padding: '11px',
+      direction: 'rtl',
+    })
+    panel.style.setProperty('scrollbar-gutter', gutter)
+    panel.className = 'barred'
+    make({ width: '900px', height: '900px' }, panel)
+    const portEdge = atOrigin(panel)
+    const layer = make(
+      {
+        position: 'absolute',
+        right: '0',
+        top: '0',
+        width: `${panel.scrollWidth}px`,
+        height: '1px',
+      },
+      panel,
+    )
+    const inPanel: Surface = { kind: 'scroller', element: panel }
+
+    for (const x of [-1e6, -300, 0]) {
+      panel.scrollTo(x, 90)
+      const port = portEdge.getBoundingClientRect().left + panel.scrollLeft
+      expect(scrollportOf(inPanel)!.x, gutter).toBeCloseTo(port, 2)
+      expect(originOf(inPanel).x, gutter).toBeCloseTo(layer.getBoundingClientRect().left, 2)
+    }
+  }
+})
+
+test("the body's direction says whether the document is right-to-left", () => {
+  // Whichever of the root and the body says it, and when the two disagree. The
+  // page's own answer is whether its offset across can go below zero. WebKit
+  // cannot scroll sideways at all where the root's `dir` is written out against
+  // the body's, and there is no answer to check against.
+  make({ width: '3000px', height: '40px' })
+  const asked = [
+    [null, null],
+    ['rtl', null],
+    [null, 'rtl'],
+    ['rtl', 'rtl'],
+    ['rtl', 'ltr'],
+    ['ltr', 'rtl'],
+  ] as const
+  for (const [root, body] of asked) {
+    writeDir(document.documentElement, root)
+    writeDir(document.body, body)
+    window.scrollTo(-1e6, 0)
+    const least = window.scrollX
+    window.scrollTo(1e6, 0)
+    const most = window.scrollX
+    window.scrollTo(0, 0)
+    const answer = { root, body, rtl: rightToLeft({ kind: 'document' }) }
+    if (least === most) {
+      expect(root !== null && body !== null && root !== body, JSON.stringify(answer)).toBe(true)
+    } else {
+      expect(answer).toEqual({ root, body, rtl: least < 0 })
+    }
+  }
 })
 
 // --- which state a sticky target is in

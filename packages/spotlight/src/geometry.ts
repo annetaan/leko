@@ -487,19 +487,50 @@ const round = (n: number): number => Math.round(n * 100) / 100
 /** `n` held between `0` and `max`. A `max` below zero is no room to move at all. */
 export const clamp = (n: number, max: number): number => Math.min(Math.max(0, n), Math.max(0, max))
 
+export interface Size {
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * The scroll offsets a port can stand at, the least and the most on each axis,
+ * as the port reports them — DESIGN.md, **A right-to-left surface scrolls from
+ * its right edge, and its layers are pinned there**.
+ */
+export interface Reach {
+  readonly least: Point
+  readonly most: Point
+}
+
+/** The offsets a port of `port`'s size can stand at over `content`. */
+export function reach(content: Size, port: Size, rightToLeft: boolean): Reach {
+  const x = Math.max(0, content.width - port.width)
+  const y = Math.max(0, content.height - port.height)
+  return rightToLeft
+    ? { least: { x: -x, y: 0 }, most: { x: 0, y } }
+    : { least: { x: 0, y: 0 }, most: { x, y } }
+}
+
+/** `at` held inside `range`. */
+export function within(at: Point, range: Reach): Point {
+  return {
+    x: Math.min(Math.max(range.least.x, at.x), range.most.x),
+    y: Math.min(Math.max(range.least.y, at.y), range.most.y),
+  }
+}
+
 /**
  * One scrollport of a staged scroll: where it can put a box, where it is, and
  * how far it can go.
  *
  * `port` is the client box in viewport coordinates, the same rect
- * {@link scrollDelta} takes. `from` and `limit` are the port's own scroll
- * offset and the largest one it has — a {@link Point} either way, being two
- * numbers across the same page.
+ * {@link scrollDelta} takes. `from` is the port's own scroll offset, as the port
+ * reports it, and `reach` the offsets it can stand at.
  */
 export interface PortScroll {
   port: Rect
   from: Point
-  limit: Point
+  reach: Reach
 }
 
 /**
@@ -525,9 +556,9 @@ export interface PortScroll {
  */
 export function scrollStages(box: Rect, ports: readonly PortScroll[]): Point[] {
   return ports.reduce<{ box: Rect; stages: Point[] }>(
-    ({ box: moved, stages }, { port, from, limit }) => {
+    ({ box: moved, stages }, { port, from, reach: range }) => {
       const delta = scrollDelta(moved, port)
-      const to = { x: clamp(from.x + delta.x, limit.x), y: clamp(from.y + delta.y, limit.y) }
+      const to = within({ x: from.x + delta.x, y: from.y + delta.y }, range)
       return {
         box: shift(moved, { x: from.x - to.x, y: from.y - to.y }),
         stages: [...stages, to],

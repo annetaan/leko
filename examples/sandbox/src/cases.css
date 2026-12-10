@@ -648,3 +648,35 @@
   background: var(--case-accent);
   transform: translate(-50%, -100%) rotate(-45deg);
 }
+
+/*
+ * `right-to-left.ts`. A port narrower and shorter than the sheet in it, so it
+ * scrolls both ways, and a head that pins to its top.
+ */
+.case-root .rtl-case .rtl-port {
+  height: 260px;
+  overflow: auto;
+  border: 1px solid var(--case-line);
+  border-radius: 8px;
+}
+
+.case-root .rtl-case .rtl-sheet {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.case-root .rtl-case .rtl-sheet th,
+.case-root .rtl-case .rtl-sheet td {
+  min-width: 96px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--case-line);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.case-root .rtl-case .rtl-head th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--case-surface);
+}

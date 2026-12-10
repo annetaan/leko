@@ -26,6 +26,7 @@ import {
   maskLayers,
   outset,
   padCutouts,
+  reach,
   type Rect,
   type Room,
   roomRect,
@@ -40,6 +41,7 @@ import {
   sideWithRoom,
   type StickyInsets,
   union,
+  within,
 } from './geometry.js'
 
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height })
@@ -197,7 +199,11 @@ test('nothing here clamps, so the port is what stops at the end of the content',
 // **`scroll: 'staged'` moves one port at a time, outermost first**.
 
 /** A port with room to spare on both axes, for a test that is not about running out. */
-const roomy = (port: Rect, from = { x: 0, y: 0 }) => ({ port, from, limit: { x: 2000, y: 2000 } })
+const roomy = (port: Rect, from = { x: 0, y: 0 }) => ({
+  port,
+  from,
+  reach: { least: { x: 0, y: 0 }, most: { x: 2000, y: 2000 } },
+})
 
 test('one port is asked for its own destination, clamped to its own end', () => {
   // The delta is 220 and the port has 150 left, so 150 is the answer: the port
@@ -205,7 +211,11 @@ test('one port is asked for its own destination, clamped to its own end', () => 
   // know which of the two happened.
   expect(
     scrollStages(rect(20, 300, 40, 40), [
-      { port: rect(0, 0, 200, 200), from: { x: 0, y: 0 }, limit: { x: 0, y: 150 } },
+      {
+        port: rect(0, 0, 200, 200),
+        from: { x: 0, y: 0 },
+        reach: { least: { x: 0, y: 0 }, most: { x: 0, y: 150 } },
+      },
     ]),
   ).toEqual([{ x: 0, y: 150 }])
 })
@@ -230,7 +240,11 @@ test('a clamped inner port moves the outer one by what happened, not what was as
   // against a box that came up 100, not 270 — 220 rather than nothing.
   expect(
     scrollStages(rect(20, 400, 40, 40), [
-      { port: rect(0, 100, 100, 100), from: { x: 0, y: 0 }, limit: { x: 0, y: 100 } },
+      {
+        port: rect(0, 100, 100, 100),
+        from: { x: 0, y: 0 },
+        reach: { least: { x: 0, y: 0 }, most: { x: 0, y: 100 } },
+      },
       roomy(rect(0, 0, 200, 200)),
     ]),
   ).toEqual([
@@ -261,12 +275,68 @@ test('three ports compose, each measured against every move inside it', () => {
     scrollStages(rect(20, 1500, 200, 40), [
       roomy(rect(0, 900, 300, 400)),
       roomy(rect(0, 700, 300, 300)),
-      { port: rect(0, 0, 400, 600), from: { x: 0, y: 0 }, limit: { x: 0, y: 3000 } },
+      {
+        port: rect(0, 0, 400, 600),
+        from: { x: 0, y: 0 },
+        reach: { least: { x: 0, y: 0 }, most: { x: 0, y: 3000 } },
+      },
     ]),
   ).toEqual([
     { x: 0, y: 420 },
     { x: 0, y: 250 },
     { x: 0, y: 550 },
+  ])
+})
+
+// `reach` and `within`: the offsets a port can stand at, which run below zero
+// across on a right-to-left port — DESIGN.md, **A right-to-left surface
+// scrolls from its right edge, and its layers are pinned there**.
+
+test('a left-to-right port reaches from zero to its limit', () => {
+  const range = reach({ width: 3000, height: 2000 }, { width: 800, height: 600 }, false)
+  expect(range).toEqual({ least: { x: 0, y: 0 }, most: { x: 2200, y: 1400 } })
+  expect(within({ x: -50, y: 1500 }, range)).toEqual({ x: 0, y: 1400 })
+})
+
+test('a right-to-left port reaches from minus its limit to zero', () => {
+  // Across only: down is never reversed.
+  const range = reach({ width: 3000, height: 2000 }, { width: 800, height: 600 }, true)
+  expect(range).toEqual({ least: { x: -2200, y: 0 }, most: { x: 0, y: 1400 } })
+  expect(within({ x: -2500, y: -10 }, range)).toEqual({ x: -2200, y: 0 })
+  expect(within({ x: 40, y: 700 }, range)).toEqual({ x: 0, y: 700 })
+  expect(within({ x: -1000, y: 700 }, range)).toEqual({ x: -1000, y: 700 })
+})
+
+test('a port with nothing to scroll reaches nowhere, in either direction', () => {
+  for (const rightToLeft of [false, true]) {
+    const range = reach({ width: 700, height: 500 }, { width: 800, height: 600 }, rightToLeft)
+    expect(range.most.x - range.least.x).toBe(0)
+    expect(range.most.y - range.least.y).toBe(0)
+    expect(within({ x: -300, y: 300 }, range).x).toBeCloseTo(0, 9)
+  }
+})
+
+test('a staged scroll holds a right-to-left port within its own reach', () => {
+  // The panel is right to left and stands at -100. The box is 300 left of its
+  // port and asks for a move of -380, which the panel has 300 left of: it goes
+  // to its far end at -400, and the page is measured against a box that came
+  // 300 right rather than 380.
+  expect(
+    scrollStages(rect(-200, 50, 40, 40), [
+      {
+        port: rect(100, 0, 200, 200),
+        from: { x: -100, y: 0 },
+        reach: { least: { x: -400, y: 0 }, most: { x: 0, y: 0 } },
+      },
+      {
+        port: rect(0, 0, 800, 600),
+        from: { x: -1000, y: 0 },
+        reach: { least: { x: -2200, y: 0 }, most: { x: 0, y: 1400 } },
+      },
+    ]),
+  ).toEqual([
+    { x: -400, y: 0 },
+    { x: -1000, y: 0 },
   ])
 })
 
