@@ -39,7 +39,11 @@ export default defineConfig({
 })
 ```
 
-Without Vite, run it.
+The plugin reads `project` and `out` against Vite's root, and with no `project`
+it reads the tsconfig there, so `vite build web` from the parent directory finds
+`web/tsconfig.json`.
+
+Without Vite, run it. The command reads both against the working directory.
 
 ```bash
 leko-signals --out src/leko-signals.d.ts            # once

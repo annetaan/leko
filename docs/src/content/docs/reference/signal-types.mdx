@@ -150,7 +150,10 @@ export default defineConfig({
 })
 ```
 
-Without Vite, the command does the same once:
+The plugin reads `project` and `out` against Vite's root, so the file lands in
+the project's `src/` even when `vite build` runs from a parent directory.
+Without Vite, the command does the same once, reading both against the working
+directory:
 
 ```sh
 leko-signals --out src/leko-signals.d.ts

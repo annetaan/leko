@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import type { Plugin, ResolvedConfig } from 'vite'
 
 import { generate, type Options, type Report, watch } from './generate.js'
@@ -21,15 +22,24 @@ import { say, untold } from './unread.js'
  * read, and an `out` the project does not include, when the dev server starts
  * or a build begins, and again only when they change — `say` in `unread.ts`
  * decides which.
+ *
+ * A relative `project` or `out` is read against Vite's root, and a missing
+ * `project` is Vite's root itself, so `vite build web` finds `web/tsconfig.json`
+ * from the parent directory.
  */
 export function lekoSignals(options: Options = {}): Plugin {
   let stop: (() => void) | undefined
-  let config: ResolvedConfig | undefined
+  let config: ResolvedConfig
   let told = untold
   const remedy = options.strict === false ? null : 'pass strict: false'
 
+  const rooted = (): Options => ({
+    ...options,
+    project: resolve(config.root, options.project ?? '.'),
+    out: options.out && resolve(config.root, options.out),
+  })
+
   const tell = (report: Report): void => {
-    if (!config) return
     const next = say(
       told,
       { out: report.out, unread: report.result.unread, included: report.included },
@@ -48,13 +58,13 @@ export function lekoSignals(options: Options = {}): Plugin {
 
     configureServer() {
       stop?.()
-      stop = watch(options, tell)
+      stop = watch(rooted(), tell)
     },
 
     buildStart() {
       // `configureServer` never runs for a build, and a build should not be the
       // one place the vocabulary is allowed to be stale.
-      if (!stop) tell(generate(options))
+      if (!stop) tell(generate(rooted()))
     },
 
     closeBundle() {
