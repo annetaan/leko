@@ -1544,13 +1544,12 @@ function farApart(): [HTMLElement, HTMLElement] {
   return [at(100, 'near'), at(2600, 'far')]
 }
 
-/** A story that walks from the near target to the far one, which scrolls. */
-const goingFar = (steps: Partial<LekoStep> = {}) => ({
+const farStep = { id: 'far', target: { elements: '#far', interactive: true }, scroll: true }
+
+/** A story that walks from the near target to `last`, which scrolls to the far one. */
+const goingFar = (last: LekoStep = farStep) => ({
   id: 'story',
-  steps: [
-    { id: 'near', target: { elements: '#near', interactive: true } },
-    { id: 'far', target: { elements: '#far', interactive: true }, scroll: true, ...steps },
-  ],
+  steps: [{ id: 'near', target: { elements: '#near', interactive: true } }, last],
 })
 
 /** Whether the box holding the instruction is on screen. */
@@ -1803,7 +1802,7 @@ test('a second refusal with its error already showing dims the hole again under 
 test('a reason told while the page glides is drawn when it lands', async () => {
   const [, far] = farApart()
   const leko = holding(
-    goingFar({ message: 'Fill it in.', validate: () => false, error: 'not yet' }),
+    goingFar({ ...farStep, message: 'Fill it in.', validate: () => false, error: 'not yet' }),
     { duration: 320 },
   )
 

@@ -91,8 +91,10 @@ puts one back. The control would be a way past the work the step exists to
 make somebody do —
 [The next control](https://github.com/annetaan/leko/blob/main/DESIGN.md#the-next-control).
 
-- **`validate` never runs on it.** `validate` guards the next control, and this
-  step has none.
+- **`validate` does not compile on it.** `validate` guards the next control,
+  and this step has none, so neither `validate` nor `error` is accepted beside
+  `awaits` —
+  [`LekoGuardedStep`](../../reference/story-and-step/#lekoguardedstep).
 - **Nobody is trapped.** The control that ends the tour is on every step, this
   one included —
   [The way out](https://github.com/annetaan/leko/blob/main/DESIGN.md#the-way-out).

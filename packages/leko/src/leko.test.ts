@@ -1,5 +1,5 @@
 import { userEvent } from '@vitest/browser/context'
-import type { LekoOptions, LekoProblem, LekoStep } from '@annetaan/leko-types'
+import type { LekoOptions, LekoProblem, LekoStep, LekoTargetedStep } from '@annetaan/leko-types'
 import { expect, onTestFinished, test, vi } from 'vitest'
 
 import {
@@ -2688,7 +2688,7 @@ test.skipIf(!('navigation' in window))(
 // them.
 
 /** A step standing on `first`, which the signal `moved` takes to `then`. */
-function moving(first: HTMLElement, then: LekoStep['target'], rest: LekoStep[] = []) {
+function moving(first: HTMLElement, then: LekoTargetedStep['target'], rest: LekoStep[] = []) {
   return start([
     { id: 'first', target: { elements: () => first, interactive: true }, awaits: 'moved' },
     { id: 'then', target: then },

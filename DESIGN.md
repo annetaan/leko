@@ -253,11 +253,14 @@ type TargetFunction = () => Element | null;
 type LekoTarget = Selector | TargetFunction;
 interface LekoRegion { elements: LekoTarget | [LekoTarget, ...LekoTarget[]]; interactive?: boolean }
 interface LekoShownRegion { elements: LekoTarget | [LekoTarget, ...LekoTarget[]]; interactive?: never }
-interface LekoTargetedStep {
+interface LekoGuardedStep {
   ...
   target: LekoTarget | LekoRegion | [LekoTarget | LekoRegion, ...(LekoTarget | LekoShownRegion)[]]
+  awaits?: never; validate: (targetEl: Element) => boolean
   ...
 }
+interface LekoUnguardedStep { ...; target: /* the same */; validate?: never; error?: never }
+type LekoTargetedStep = LekoGuardedStep | LekoUnguardedStep
 interface LekoUntargetedStep { ...; target?: never; validate?: never; error?: never }
 type LekoStep = LekoTargetedStep | LekoUntargetedStep
 ```
@@ -390,8 +393,8 @@ Four limits are worth saying out loud rather than discovering.
 - **`'in-viewport-first'` and `scroll` do not combine.** The rule is asked
   before the glide — it is what the glide is given something to move to — so a
   match off screen is not found and the step waits for a target the scroll was
-  going to bring in. The types cannot say that; `resolve` on
-  `LekoTargetedStep` does.
+  going to bring in. The types cannot say that; the doc of `resolve` on a
+  targeted step does.
 
 `which-match.ts` is the case, and it runs all three rules over the same three
 matches.
@@ -506,15 +509,21 @@ To prevent Tab from escaping the tour, focus is constrained to a closed loop (ri
 ## A failed attempt
 
 `validate` guards the control, and only the control. Pressing Next triggers
-validation. It does not apply to `awaits` steps, where the application directly
-reports the event via `reached()`.
+validation. A step that declares `awaits` has no control, because the
+application reports the event via `reached()`.
 
 - Design principle: The purpose of validate is to keep "Story logic stays in the story."
 - A guard needs a target, and **the type holds that rule**: `validate` and
   `error` are questions about the one element a step points at, so a step with
   no `target` is a `LekoUntargetedStep`, where neither compiles. Without it the
   first press ended the tour with `target-lost`, a report about a target that
-  never existed. `packages/leko/type-tests/guard.ts` is the claim, stated as a
+  never existed.
+- A guard needs a control as well, and **the type holds that rule too**: a
+  targeted step with `validate` is a `LekoGuardedStep`, where `awaits` is
+  `never`, and one without it is a `LekoUnguardedStep`, where `error` is
+  `never` as well. Without it a guard beside a signal was never asked, and
+  words with no guard were never shown, and both compiled.
+  `packages/leko/type-tests/guard.ts` is the claim for both rules, stated as a
   program.
 - Feedback behavior: A validation failure is never silent; it always answers on the cutout: a shake, or under `prefers-reduced-motion` a dip. error provides the user-facing explanation message.
 - **Under `prefers-reduced-motion` the refusal is a dip, not nothing.** The
@@ -688,8 +697,8 @@ not know a tour is running.
 - **Nothing bounds the wait.** An application whose work can fail says so by
   catching it and calling `stop()`. The close control is on screen the whole
   time, so a user is never trapped by one.
-- It gets no next control, and `validate` never runs on it — both follow from
-  declaring `awaits`. A step with no `target` and no `awaits` is a full-page
+- It gets no next control, and so `validate` does not compile on it — both
+  follow from declaring `awaits`. A step with no `target` and no `awaits` is a full-page
   message with a next control, a legitimate thing to write.
 - **It counts as a step.** `story.steps.length` and `index` include it. A host
   that wants a different progress count keys a table by step id, the way
