@@ -7,8 +7,13 @@
  * question about which element a target means — DESIGN.md, **Which of several
  * matches a selector means** — and `grace`, being how long that element is
  * waited for — DESIGN.md, **Target loss & recovery**.
+ *
+ * A guard needs a next control as well, held the same way. A targeted step
+ * with `validate` is a `LekoGuardedStep`, where `awaits` is `never`, because a
+ * step that awaits has no control — DESIGN.md, **The next control**. One
+ * without it is a `LekoUnguardedStep`, where `error` is `never` too.
  */
-import type { LekoStep, LekoTargetedStep } from '@annetaan/leko'
+import type { LekoGuardedStep, LekoStep, LekoTargetedStep } from '@annetaan/leko'
 import { assertType, type Equal } from './assert.js'
 
 export const guarded: LekoStep = { id: 'a', target: '#email', validate: () => true }
@@ -83,11 +88,62 @@ const smuggled = { id: 'confirm', validate: () => true }
 // variable.
 export const structurally: LekoStep = smuggled
 
+export const awaiting: LekoStep = { id: 'a', target: '#email', awaits: 'email-checked' }
+
+// @ts-expect-error — a step that awaits has no next control for a guard to hold.
+export const guardedAwaiting: LekoStep = {
+  id: 'a',
+  target: '#email',
+  awaits: 'email-checked',
+  validate: () => true,
+}
+
+// @ts-expect-error — and so no failed attempt to put words to.
+export const wordedAwaiting: LekoStep = {
+  id: 'a',
+  target: '#email',
+  awaits: 'email-checked',
+  error: 'Not yet.',
+}
+
+export const travelling: LekoStep = { id: 'a', target: '#email', awaits: { url: /\/done$/ } }
+
+// @ts-expect-error — a URL is a signal too, and a guard is refused beside it.
+export const guardedTravelling: LekoStep = {
+  id: 'a',
+  target: '#email',
+  awaits: { url: /\/done$/ },
+  validate: () => true,
+}
+
+export const pointed: LekoStep = { id: 'a', target: '#email' }
+
+// @ts-expect-error — the words for a failed guard need the guard.
+export const unguarded: LekoStep = { id: 'a', target: '#email', error: 'Not yet.' }
+
+const awaitedSomewhereElse = { id: 'a', target: '#email', awaits: 'email-checked' }
+export const structurallyAwaiting: LekoStep = awaitedSomewhereElse
+
+const guardedSomewhereElse = { ...awaitedSomewhereElse, validate: () => true }
+// @ts-expect-error — a guard beside a signal is refused through a variable too.
+export const structurallyGuardedAwaiting: LekoStep = guardedSomewhereElse
+
+const pointedSomewhereElse = { id: 'a', target: '#email' }
+export const structurallyPointed: LekoStep = pointedSomewhereElse
+
+const wordedSomewhereElse = { ...pointedSomewhereElse, error: 'Not yet.' }
+// @ts-expect-error — and so are words with no guard.
+export const structurallyUnguarded: LekoStep = wordedSomewhereElse
+
 // `target` is what tells the two members apart, so a host that has one can
 // read the guard off it.
 export const narrowed = (step: LekoStep): void => {
   if (step.target !== undefined) {
     assertType<Equal<typeof step.validate, LekoTargetedStep['validate']>>()
+    if (step.validate) {
+      assertType<Equal<typeof step, LekoGuardedStep>>()
+      assertType<Equal<typeof step.awaits, undefined>>()
+    }
   } else {
     assertType<Equal<typeof step.validate, undefined>>()
   }
