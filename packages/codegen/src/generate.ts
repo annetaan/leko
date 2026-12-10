@@ -10,10 +10,14 @@ import { rootsOf, watchTree } from './watcher.js'
 export interface Options {
   /**
    * A `tsconfig.json`, or the directory holding one, read with every project it
-   * references, transitively. Defaults to the cwd.
+   * references, transitively. Relative to, and defaulting to, the working
+   * directory, or Vite's root under `lekoSignals`.
    */
   project?: string
-  /** Defaults to `leko-signals.d.ts` beside the tsconfig. */
+  /**
+   * Relative to the working directory, or Vite's root under `lekoSignals`.
+   * Defaults to `leko-signals.d.ts` beside the tsconfig.
+   */
   out?: string
   /** See {@link import('./emit.js').EmitOptions.strict}. Defaults to `true`. */
   strict?: boolean
