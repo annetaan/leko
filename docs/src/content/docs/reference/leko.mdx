@@ -182,7 +182,7 @@ string. The project's vocabulary is offered as completion and never enforced
 here —
 [Gathering the vocabulary from the call sites](https://github.com/annetaan/leko/blob/main/DESIGN.md#gathering-the-vocabulary-from-the-call-sites).
 
-A step that awaits a name is not guarded by `validate`, so a match advances it
+A step that awaits a name has no `validate` to ask, so a match advances it
 straight away. A step that awaits a URL is never moved by this call.
 
 A match made while the awaiting step is being entered is dropped and reported

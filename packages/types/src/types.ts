@@ -8,7 +8,7 @@ type TargetFunction = () => Element | null
  * is a question**.
  *
  * A CSS selector is a question Leko runs, taking the first match that passes
- * {@link LekoTargetedStep.resolve} — the first the viewer could see, unless
+ * {@link LekoUnguardedStep.resolve} — the first the viewer could see, unless
  * somebody asks — and a selector is never read as "every element that
  * matches". A function is the same question where the host runs it: return the
  * element now, or `null` where there is not one yet. Reach for it when a
@@ -25,7 +25,7 @@ type TargetFunction = () => Element | null
  * anything it is inside, so a closed tab, a collapsed panel and a row a
  * framework is about to render all come to the same thing. A selector whose
  * first match is one of those moves on to the next one along, and matches
- * nothing under `'first'` — {@link LekoTargetedStep.resolve}. Open the panel in
+ * nothing under `'first'` — {@link LekoUnguardedStep.resolve}. Open the panel in
  * the step's `onEnter`, which runs before the target is looked for.
  * `visibility: hidden` and `opacity: 0` are not this: those keep a box, which
  * the default passes over and `'first'` cuts a hole at. DESIGN.md argues all of
@@ -59,7 +59,7 @@ export type LekoTarget = Selector | TargetFunction
  * them — so name elements that are next to each other: a label and its input,
  * two neighbouring columns, the first and last row of a table.
  *
- * A bare {@link LekoTarget} anywhere {@link LekoTargetedStep.target} wants a region is
+ * A bare {@link LekoTarget} anywhere {@link LekoUnguardedStep.target} wants a region is
  * shorthand for `{ elements: target }`: one element, one hole, not opened.
  *
  * ```ts
@@ -137,7 +137,7 @@ export interface LekoShownRegion {
 export interface LekoSignals {}
 
 /**
- * Augment this and an unknown name in {@link LekoTargetedStep.awaits} stops compiling.
+ * Augment this and an unknown name in {@link LekoUnguardedStep.awaits} stops compiling.
  * **Empty on purpose**, so nothing tightens by surprise.
  *
  * ```ts
@@ -162,7 +162,7 @@ type Known = keyof LekoSignals
 type Strict = [keyof LekoStrict] extends [never] ? false : true
 
 /**
- * A name {@link LekoTargetedStep.awaits} may wait for.
+ * A name {@link LekoUnguardedStep.awaits} may wait for.
  *
  * `string` until {@link LekoSignals} says otherwise, so a project that generates
  * nothing and declares nothing is typed exactly as it was before any of this
@@ -192,7 +192,7 @@ export type LekoKnownSignal = [Known] extends [never]
 export type LekoSignal = [Known] extends [never] ? string : Known | (string & {})
 
 /**
- * The other arm of {@link LekoTargetedStep.awaits}: a step that advances when
+ * The other arm of {@link LekoUnguardedStep.awaits}: a step that advances when
  * the page's own URL changes to match `url`, with no call the application has
  * to make. DESIGN.md argues the whole of it under **A URL is a signal the page
  * reports**.
@@ -349,7 +349,7 @@ interface LekoStepBase {
    * **Whatever it hands back is dropped.** An `async` handler runs its first
    * line here and the rest of it after the call that moved the tour has
    * returned. Work that has to finish first goes on a step of its own: no
-   * {@link target}, the work started here, and {@link awaits} declared.
+   * {@link LekoUnguardedStep.target}, the work started here, and {@link awaits} declared.
    * DESIGN.md argues both under **A step that waits**, and what an application
    * owes a wait that can fail under DESIGN.md's **Nothing bounds the wait**.
    *
@@ -389,12 +389,8 @@ interface LekoStepBase {
   onLeave?: (step: LekoStep, next: LekoStep | undefined) => void
 }
 
-/**
- * A step that points at something. The only kind that may declare
- * {@link validate} and {@link error}: both are questions about the element
- * {@link target} names — DESIGN.md, **A failed attempt**.
- */
-export interface LekoTargetedStep extends LekoStepBase {
+/** What every {@link LekoTargetedStep} has, whichever member of it it is. */
+interface LekoTargetedStepBase extends LekoStepBase {
   /**
    * What this step cuts holes in the page for.
    *
@@ -413,7 +409,7 @@ export interface LekoTargetedStep extends LekoStepBase {
    *
    * **The first region is the one the step is about**, and it is the only
    * position that may declare `interactive`. Its first element is what
-   * {@link validate} is handed, what the message anchors beside, and the one
+   * {@link LekoGuardedStep.validate} is handed, what the message anchors beside, and the one
    * Leko looks for: a step whose first region is not on the page is not drawn,
    * and Leko waits a moment for it. A later region that resolves to nothing is a
    * hole this step does not cut, and nothing else happens. DESIGN.md argues the
@@ -454,7 +450,7 @@ export interface LekoTargetedStep extends LekoStepBase {
    * default: a page the application has not scrolled yet has every right to
    * have the match below the fold.
    *
-   * **`'in-viewport-first'` and {@link LekoTargetedStep.scroll} do not
+   * **`'in-viewport-first'` and {@link LekoUnguardedStep.scroll} do not
    * combine.** The rule is
    * asked before the glide, so a match that is off screen is not found, and
    * there is nothing left for the scroll to bring in: the step waits and the
@@ -509,14 +505,24 @@ export interface LekoTargetedStep extends LekoStepBase {
    * argues it under **Target loss & recovery**.
    */
   grace?: number
+}
+
+/**
+ * A step that points at something and guards its next control. {@link validate}
+ * is what makes it one, and both it and {@link error} are questions about the
+ * element {@link target} names — DESIGN.md, **A failed attempt**.
+ */
+export interface LekoGuardedStep extends LekoTargetedStepBase {
+  /**
+   * A guard is on the next control, and a step that awaits has none — DESIGN.md,
+   * **The next control**. See {@link LekoUnguardedStep.awaits}.
+   */
+  awaits?: never
 
   /**
    * Called before advancing on the next control. Returning `false` blocks the
    * transition, shakes the cutout (or dims it where it stands, under
    * `prefers-reduced-motion`), and shows {@link error} where there is one.
-   *
-   * **Ignored on a step that declares {@link awaits}.** Such a step has no
-   * control, and it advances because the application said the thing happened.
    *
    * Receives the first element of the first region of {@link target}, which is
    * the one element the step is about. No later region reaches this, and a step
@@ -526,7 +532,7 @@ export interface LekoTargetedStep extends LekoStepBase {
    * DESIGN.md argues what the guard is for under **A failed attempt**, and
    * `next-control.ts` shows it.
    */
-  validate?: (targetEl: Element) => boolean
+  validate: (targetEl: Element) => boolean
 
   /**
    * What to say under the instruction when {@link validate} says no. Nothing
@@ -555,6 +561,26 @@ export interface LekoTargetedStep extends LekoStepBase {
 }
 
 /**
+ * A step that points at something and guards nothing: it waits on
+ * {@link awaits}, or has a bare next control. `validate` and `error` are
+ * `never`, and stay refused when the step arrives through a variable rather
+ * than as a literal — the same mechanism as {@link LekoUntargetedStep}.
+ */
+export interface LekoUnguardedStep extends LekoTargetedStepBase {
+  /** No guard, so the next control, where there is one, always moves on. See {@link LekoGuardedStep.validate}. */
+  validate?: never
+  /** The words for a failed guard, and there is no guard. See {@link LekoGuardedStep.error}. */
+  error?: never
+}
+
+/**
+ * A step that points at something: a {@link LekoGuardedStep} when it declares
+ * `validate`, a {@link LekoUnguardedStep} when it does not. `step.validate`
+ * narrows to the first.
+ */
+export type LekoTargetedStep = LekoGuardedStep | LekoUnguardedStep
+
+/**
  * A step that points at nothing. The page is covered with no hole in it and the
  * message docks at the foot of the viewport. That is the step to write for a
  * wait: give it {@link awaits}, start the work in {@link onEnter}, and the tour
@@ -575,18 +601,18 @@ export interface LekoTargetedStep extends LekoStepBase {
  * than as a literal — the same mechanism as {@link LekoShownRegion.interactive}.
  */
 export interface LekoUntargetedStep extends LekoStepBase {
-  /** Nothing to point at. What a `target` is, is {@link LekoTargetedStep.target}. */
+  /** Nothing to point at. What a `target` is, is {@link LekoUnguardedStep.target}. */
   target?: never
   /**
    * Which of several matches is a question about a target, and there is none.
-   * See {@link LekoTargetedStep.resolve}.
+   * See {@link LekoUnguardedStep.resolve}.
    */
   resolve?: never
-  /** Nothing is looked for, so nothing is waited for. See {@link LekoTargetedStep.grace}. */
+  /** Nothing is looked for, so nothing is waited for. See {@link LekoUnguardedStep.grace}. */
   grace?: never
-  /** A guard needs a target. See {@link LekoTargetedStep.validate}. */
+  /** A guard needs a target. See {@link LekoGuardedStep.validate}. */
   validate?: never
-  /** The words for a failed guard, and there is no guard. See {@link LekoTargetedStep.error}. */
+  /** The words for a failed guard, and there is no guard. See {@link LekoGuardedStep.error}. */
   error?: never
 }
 
@@ -656,7 +682,7 @@ export interface LekoStory {
   /**
    * Build the state this whole story assumes, before its first step is entered.
    *
-   * {@link LekoTargetedStep.onEnter} is the same job one step down. What belongs here
+   * {@link LekoUnguardedStep.onEnter} is the same job one step down. What belongs here
    * is what the story takes for granted throughout — a screen to be on, a
    * record to run against, fixtures to stand in for data the user has not got
    * yet — and what makes it worth having is {@link onLeave}, which runs when
@@ -664,7 +690,7 @@ export interface LekoStory {
    * **The story's `onLeave` runs when the run ends, after the last step's**.
    *
    * **Whatever it hands back is dropped**, the same bargain
-   * {@link LekoTargetedStep.onEnter} strikes. Entry runs outermost first and all of it
+   * {@link LekoUnguardedStep.onEnter} strikes. Entry runs outermost first and all of it
    * in one turn: this, then the first step's, then the page is measured. A
    * story whose setup has to finish before anything is measured starts the work
    * here and puts a step that waits at the top of `steps`.
@@ -679,7 +705,7 @@ export interface LekoStory {
    * moment this story stops being the one that is running: past the last step,
    * after `stop()`, and when {@link next} hands the tour on to another story.
    *
-   * It runs after the current step's {@link LekoTargetedStep.onLeave} — cleanup goes
+   * It runs after the current step's {@link LekoUnguardedStep.onLeave} — cleanup goes
    * innermost first, the mirror of entry — and before the ending is reported
    * through {@link LekoOptions.onStep}. DESIGN.md, **Entry runs outermost
    * first, and the ending mirrors it, innermost first**.
@@ -735,7 +761,7 @@ export interface LekoOptions {
    * Whether every step brings its target into view before drawing it, and how.
    * Defaults to `false`, and a step may say either way — the mode included.
    *
-   * The whole of what it does is described on {@link LekoTargetedStep.scroll}. A host
+   * The whole of what it does is described on {@link LekoUnguardedStep.scroll}. A host
    * that would rather its viewers never hunted for a highlight below the fold
    * turns it on once, here, and a step that lands somewhere a jump would be
    * wrong says `scroll: false`. Why it is off at all is DESIGN.md's **Bringing
@@ -748,7 +774,7 @@ export interface LekoOptions {
    * `'visible-first'`, and a step may say either way.
    *
    * The whole of what it does is described on
-   * {@link LekoTargetedStep.resolve}. A host that wants a selector to mean its
+   * {@link LekoUnguardedStep.resolve}. A host that wants a selector to mean its
    * first match whatever is hidden says `'first'` once, here.
    */
   resolve?: 'first' | 'visible-first' | 'in-viewport-first'
@@ -757,7 +783,7 @@ export interface LekoOptions {
    * How long every step's target is waited for when it is not on the page as
    * the step arrives, in ms. Defaults to `100`, and a step may say its own.
    *
-   * The whole of what it does is described on {@link LekoTargetedStep.grace}:
+   * The whole of what it does is described on {@link LekoUnguardedStep.grace}:
    * an upper bound, so a target that turns up sooner is drawn then. A host
    * whose routes load their code on demand says how long one can take, once,
    * here.
@@ -770,11 +796,11 @@ export interface LekoOptions {
    *
    * Also the least a glide runs for, on a step that scrolls — the least each
    * stage of one runs for, where the step asked for stages. A glide grows with
-   * how far the page has to go — {@link LekoTargetedStep.scroll} says why — and
+   * how far the page has to go — {@link LekoUnguardedStep.scroll} says why — and
    * this is the floor under a short one. `0` turns both off together.
    *
    * This is the house rule, and a step may say its own —
-   * {@link LekoTargetedStep.duration}. A step that says nothing follows this.
+   * {@link LekoUnguardedStep.duration}. A step that says nothing follows this.
    */
   duration?: number
 
@@ -783,7 +809,7 @@ export interface LekoOptions {
    * fraction of the way. Defaults to Material 3's standard easing,
    * `cubic-bezier(0.2, 0, 0, 1)`, which `cubicBezier` here will build for you.
    *
-   * A step may bring its own — {@link LekoTargetedStep.easing} — and the shake
+   * A step may bring its own — {@link LekoUnguardedStep.easing} — and the shake
    * a refused step gives keeps Leko's own curve either way: it is a gesture of
    * refusal rather than an arrival.
    *
@@ -813,8 +839,8 @@ export interface LekoOptions {
    * The words on the next control. Defaults to `Next`.
    *
    * The control appears on the message of every step that declares no
-   * {@link LekoTargetedStep.awaits}, and on no other step. It is also the only route
-   * {@link LekoTargetedStep.validate} guards. Which steps have one is derived rather
+   * {@link LekoUnguardedStep.awaits}, and on no other step. It is also the only route
+   * {@link LekoGuardedStep.validate} guards. Which steps have one is derived rather
    * than configured, and this option only says what it reads — DESIGN.md argues
    * that under **The next control**.
    */
@@ -927,7 +953,7 @@ export interface LekoOptions {
    * what a host may change is what it says and what it looks like, never
    * whether it is there. It is also the only control Leko draws outside the
    * message, and ending the tour is not a way past the work a step exists to
-   * make somebody do, so {@link LekoTargetedStep.awaits} says nothing about this.
+   * make somebody do, so {@link LekoUnguardedStep.awaits} says nothing about this.
    * DESIGN.md argues both under **The way out**.
    *
    * A word rather than a symbol by default, because an icon with no accessible
@@ -1038,7 +1064,7 @@ export type LekoProblem =
    *
    * Two roads reach here, and DESIGN.md has both under **Target loss &
    * recovery**: an arrival whose grace period ran out, and a press on a step
-   * that declares {@link LekoTargetedStep.validate}, which resolves the target afresh
+   * that declares {@link LekoGuardedStep.validate}, which resolves the target afresh
    * to hand the guard its element and gets no grace at all.
    */
   | { kind: 'target-lost'; step: LekoStep; story: LekoStory }

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,8 +8,9 @@ import { describe, expect, it } from 'vitest'
 import { generate, type Options } from './generate.js'
 import { lekoSignals } from './vite.js'
 
-const project = fileURLToPath(new URL('../fixtures/app', import.meta.url))
-const solution = fileURLToPath(new URL('../fixtures/solution', import.meta.url))
+const fixtures = fileURLToPath(new URL('../fixtures', import.meta.url))
+const project = join(fixtures, 'app')
+const solution = join(fixtures, 'solution')
 // Outside the fixture, so the file is never included and both warnings fire.
 const scratch = (): string => join(mkdtempSync(join(tmpdir(), 'leko-codegen-')), 'signals.d.ts')
 
@@ -17,10 +18,20 @@ const unread = (warnings: string[]): string[] => warnings.filter((w) => w.includ
 const outside = (warnings: string[]): string[] =>
   warnings.filter((w) => w.includes('is outside the project'))
 
-const plugin = (options: Options) => {
+const elsewhere = (): string => {
+  const root = mkdtempSync(join(tmpdir(), 'leko-codegen-'))
+  writeFileSync(
+    join(root, 'tsconfig.json'),
+    JSON.stringify({ extends: join(project, 'tsconfig.json') }),
+    'utf8',
+  )
+  return root
+}
+
+const plugin = (options: Options, root = project) => {
   const warnings: string[] = []
   const hooks = lekoSignals(options)
-  const config = { root: project, logger: { warn: (text: string) => warnings.push(text) } }
+  const config = { root, logger: { warn: (text: string) => warnings.push(text) } }
   ;(hooks.configResolved as unknown as (config: ResolvedConfig) => void)(
     config as unknown as ResolvedConfig,
   )
@@ -95,5 +106,30 @@ describe('lekoSignals', () => {
     const written = readFileSync(out, 'utf8')
     expect(written).toContain('order-saved')
     expect(written).toContain('demo-seeded')
+  })
+
+  describe("against Vite's root", () => {
+    it("reads the project at Vite's root and writes a relative out under it when a build starts", () => {
+      const root = elsewhere()
+      plugin({ out: 'src/leko-signals.d.ts' }, root).buildStart()
+      expect(readFileSync(join(root, 'src/leko-signals.d.ts'), 'utf8')).toContain('order-saved')
+    })
+
+    it("reads a relative project against Vite's root", () => {
+      const out = scratch()
+      plugin({ project: 'app', out }, fixtures).buildStart()
+      expect(readFileSync(out, 'utf8')).toContain('order-saved')
+    })
+
+    it("reads them against Vite's root when the dev server starts", () => {
+      const root = elsewhere()
+      const { configureServer, closeBundle } = plugin({ out: 'src/leko-signals.d.ts' }, root)
+      try {
+        configureServer()
+        expect(readFileSync(join(root, 'src/leko-signals.d.ts'), 'utf8')).toContain('order-saved')
+      } finally {
+        closeBundle()
+      }
+    })
   })
 })

@@ -170,7 +170,8 @@ describe('a signal, and the step waiting for it', () => {
         target: 'first',
         awaits: 'order-saved',
         // Written on a step that also declares a signal, which is a shape the
-        // types allow and the machine ignores. The application has said the
+        // vocabulary refuses and the machine's own `StepBase` does not. It is
+        // ignored all the same. The application has said the
         // order was saved. Reading the page to check would be a second source
         // of truth for the same question.
         validate,

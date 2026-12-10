@@ -249,27 +249,23 @@ goes on as though it had returned —
 ## LekoTargetedStep
 
 ```ts signature
-interface LekoTargetedStep {
-  target: LekoTarget | LekoRegion | [LekoTarget | LekoRegion, ...(LekoTarget | LekoShownRegion)[]]
-  resolve?: 'first' | 'visible-first' | 'in-viewport-first'
-  grace?: number
-  validate?: (targetEl: Element) => boolean
-  error?: string | ((targetEl: Element) => string)
-}
+type LekoTargetedStep = LekoGuardedStep | LekoUnguardedStep
 ```
 
-A step that points at something. It has every field of
-[`LekoStep`](#lekostep), and these five besides. Only this kind of step may
-declare `validate` and `error`, because both are questions about the element
-`target` names.
+A step that points at something: a [`LekoGuardedStep`](#lekoguardedstep) when
+it declares `validate`, a [`LekoUnguardedStep`](#lekounguardedstep) when it
+does not. `step.validate` narrows to the first. Either has every field of
+[`LekoStep`](#lekostep), and the fields below besides. Only this kind of step
+may declare `validate` and `error`, because both are questions about the
+element `target` names.
 
-| Field      | Type                       | Required |
-| ---------- | -------------------------- | -------- |
-| `target`   | see below                  | yes      |
-| `resolve`  | string union               | no       |
-| `grace`    | `number`                   | no       |
-| `validate` | `(el: Element) => boolean` | no       |
-| `error`    | `string \| (el) => string` | no       |
+| Field      | Type                       | Required                 |
+| ---------- | -------------------------- | ------------------------ |
+| `target`   | see below                  | yes                      |
+| `resolve`  | string union               | no                       |
+| `grace`    | `number`                   | no                       |
+| `validate` | `(el: Element) => boolean` | yes, on a guarded step   |
+| `error`    | `string \| (el) => string` | no; only with `validate` |
 
 ### target
 
@@ -368,13 +364,14 @@ const steps: LekoStep[] = [
 ### validate
 
 ```ts signature
-validate?: (targetEl: Element) => boolean
+validate: (targetEl: Element) => boolean
 ```
 
 A guard on the next control, and on nothing else. It is called when the
-control is pressed, and answering `false` keeps the tour where it is. On a step
-that declares `awaits` it is ignored: that step has no control, and it moves on
-because the application said the thing happened.
+control is pressed, and answering `false` keeps the tour where it is. It does
+not compile beside `awaits`: a step that declares one has no control, and it
+moves on because the application said the thing happened —
+[`LekoGuardedStep`](#lekoguardedstep).
 
 It is handed the first element of the first region, looked for afresh on the
 press. A target gone by then ends the tour with `target-lost`, with no moment
@@ -391,9 +388,9 @@ A refusal is never silent. The cutout shakes, or dims under
 error?: string | ((targetEl: Element) => string)
 ```
 
-What to say when `validate` answers `false`. It is shown under `message` and
-never replaces it, so a user told they were wrong can still read what they
-were asked for.
+What to say when `validate` answers `false`, so it does not compile without
+`validate`. It is shown under `message` and never replaces it, so a user told
+they were wrong can still read what they were asked for.
 
 ```ts fragment
 error: 'That does not look like an email address yet.'
@@ -403,6 +400,42 @@ error: (el) => `${(el as HTMLInputElement).value} is already taken.`
 It is asked once per failed attempt, and the words are held from there until
 the next attempt succeeds or the step changes. A function is handed the same
 element `validate` was, and must be cheap and have no side effects.
+
+## LekoGuardedStep
+
+```ts signature
+interface LekoGuardedStep {
+  target: LekoTarget | LekoRegion | [LekoTarget | LekoRegion, ...(LekoTarget | LekoShownRegion)[]]
+  resolve?: 'first' | 'visible-first' | 'in-viewport-first'
+  grace?: number
+  awaits?: never
+  validate: (targetEl: Element) => boolean
+  error?: string | ((targetEl: Element) => string)
+}
+```
+
+A targeted step whose next control is guarded. [`validate`](#validate) is
+required, which is what makes it one, and `awaits` is `never`: a step that
+awaits has no control for a guard to hold —
+[A failed attempt](https://github.com/annetaan/leko/blob/main/DESIGN.md#a-failed-attempt).
+The refusal holds on an object built somewhere else too.
+
+## LekoUnguardedStep
+
+```ts signature
+interface LekoUnguardedStep {
+  target: LekoTarget | LekoRegion | [LekoTarget | LekoRegion, ...(LekoTarget | LekoShownRegion)[]]
+  resolve?: 'first' | 'visible-first' | 'in-viewport-first'
+  grace?: number
+  validate?: never
+  error?: never
+}
+```
+
+A targeted step with no guard: it waits on [`awaits`](#awaits), or has a next
+control that always moves on. `validate` and `error` are `never`, so words for
+a guard that is not there do not compile, even on an object built somewhere
+else.
 
 ## LekoUntargetedStep
 
@@ -616,8 +649,8 @@ goes into the step ahead, through the rest of an ending and its report, and
 into the story `next` names, and the reason is thrown again from a microtask —
 [What a step and a story assume](https://github.com/annetaan/leko/blob/main/DESIGN.md#what-a-step-and-a-story-assume).
 
-`validate` runs only when the next control is pressed, and only on a step with
-no `awaits`. A `reached()` that matches an `awaits` step moves the tour on
+`validate` runs only when the next control is pressed, and a step that declares
+`awaits` has neither. A `reached()` that matches an `awaits` step moves the tour on
 straight away. A refusal shakes the cutout (or dims it under reduced motion),
 shows `error` where there is one, and the tour stays put.
 
