@@ -9,7 +9,6 @@
  */
 
 import {
-  clamp,
   type Easing,
   GLIDE_BEAT,
   glideDuration,
@@ -22,9 +21,10 @@ import {
   scrollDelta,
   scrollStages,
   union,
+  within,
 } from './geometry.js'
 import { animates } from './motion.js'
-import { scrollportOf, type Surface, surfaceChain } from './surface.js'
+import { offsetOf, reachOf, scrollportOf, type Surface, surfaceChain } from './surface.js'
 
 /**
  * A glide in flight: when the page has stopped, and how to stop it.
@@ -110,11 +110,12 @@ const portIn = (surface: Surface, room: Room): Rect | undefined =>
  *
  * Where the box ends up is {@link scrollDelta}'s to say, and it does not clamp:
  * DESIGN.md, **Nothing in the geometry clamps; whoever scrolls does**. A panel
- * set outright is clamped by the port; the page's destination is clamped here,
- * once, before the glide starts, and DESIGN.md says why the loop cannot leave
- * that to the port under **The destination is clamped once, before the first
- * frame**. A destination that clamps to where the page already is means there
- * is nothing to glide, so that is drawn in the same task too.
+ * set outright is clamped by the port; the page's destination is held within
+ * {@link reachOf} here, once, before the glide starts, and DESIGN.md says why
+ * the loop cannot leave that to the port under **The destination is clamped
+ * once, before the first frame**. A destination that clamps to where the page
+ * already is means there is nothing to glide, so that is drawn in the same task
+ * too.
  */
 function direct(
   lit: readonly [Element, ...Element[]],
@@ -137,8 +138,7 @@ function direct(
     }
     // The document, which is the last surface of every chain that has one, so
     // there is nothing after this to measure.
-    const limit = limitOf(surface)
-    const to = { x: clamp(from.x + delta.x, limit.x), y: clamp(from.y + delta.y, limit.y) }
+    const to = within({ x: from.x + delta.x, y: from.y + delta.y }, reachOf(surface))
     if (to.x === from.x && to.y === from.y) return undefined
     if (!animates(duration)) {
       writeTo(surface, to)
@@ -173,7 +173,7 @@ function staged(
   const [anchor] = lit
   const ports = surfaceChain(anchor).flatMap((surface) => {
     const port = portIn(surface, room)
-    return port ? [{ surface, port, from: offsetOf(surface), limit: limitOf(surface) }] : []
+    return port ? [{ surface, port, from: offsetOf(surface), reach: reachOf(surface) }] : []
   })
   const destinations = scrollStages(outset(around(lit), roomAround(anchor, padding)), ports)
   const stages = ports
@@ -312,28 +312,19 @@ function frames(surface: Surface, from: Point, to: Point, length: number, easing
     // Clamped at both ends, for the reason `segmentAt` in `geometry.ts` gives.
     const t = Math.min(1, Math.max(0, (now - began) / length))
     const eased = easing(t)
-    last =
-      t >= 1 ? to : { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased }
-    writeTo(surface, last)
+    writeTo(
+      surface,
+      t >= 1 ? to : { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased },
+    )
+    // What the port took rather than what was written: short of it where the
+    // range ends before the end worked out — DESIGN.md, **A right-to-left
+    // surface scrolls from its right edge, and its layers are pinned there**.
+    last = offsetOf(surface)
     if (t >= 1) return land(true)
     frame = requestAnimationFrame(tick)
   }
   frame = requestAnimationFrame(tick)
   return { landed, stop }
-}
-
-/** Where a scrollable surface stands, in its own scroll offsets. */
-function offsetOf(surface: Surface): Point {
-  if (surface.kind === 'scroller') {
-    return { x: surface.element.scrollLeft, y: surface.element.scrollTop }
-  }
-  return { x: window.scrollX, y: window.scrollY }
-}
-
-/** The largest offset a scrollable surface has: what its content leaves over its port. */
-function limitOf(surface: Surface): Point {
-  const el = surface.kind === 'scroller' ? surface.element : document.documentElement
-  return { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight }
 }
 
 /**

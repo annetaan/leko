@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How does a right-to-left page scroll, and where does a layer over it go?</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 24px; font: 14px/1.6 system-ui, sans-serif; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 26px 0 6px; }
+  p { margin: 0 0 12px; max-width: 76ch; color: #666; }
+  @media (prefers-color-scheme: dark) { p { color: #a8a8a8; } }
+  table { border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+  th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid #8883; vertical-align: top; }
+  td:first-child { font-family: ui-monospace, monospace; }
+  .yes { color: #0a7d32; font-weight: 700; }
+  .no { color: #c62828; font-weight: 700; }
+  @media (prefers-color-scheme: dark) { .yes { color: #6ee79b; } .no { color: #ff8a80; } }
+  .readout { font-family: ui-monospace, monospace; font-size: 12px; }
+  /* Where the documents under test live while they are measured. Each is a
+     page of its own, so the `dir` on its root and body is the only one it has. */
+  #frames iframe { width: 600px; height: 400px; border: 1px solid #8886; margin: 0 8px 8px 0; }
+</style>
+</head>
+<body>
+
+<h1>How does a right-to-left page scroll, and where does a layer over it go?</h1>
+<p>
+  A right-to-left page lays its content out from the right edge, so content
+  wider than the screen hangs off to the left. CSSOM View says its scroll
+  offset across then runs from minus the limit to 0, with 0 at the start, which
+  is the right edge. An overlay sized to the scrollable area and placed at
+  <code>left: 0</code> lies to the right of the content, in overflow nobody can
+  scroll to. This page measures the range, whose <code>direction</code> turns
+  the page, where a layer pinned to the right edge lands, which insets hold a
+  layer on a right-to-left scrollport, what else reverses a scroller, and what
+  a layer as wide as the window does to a page with a classic scrollbar.
+</p>
+<p>
+  Every question is asked of documents of its own, in the frames at the
+  bottom, so that the <code>dir</code> on their root and body is the only one
+  they have. Each frame measures itself and posts its answer back.
+</p>
+
+<p><span id="env" class="readout"></span></p>
+
+<h2>1. Which way does a right-to-left surface scroll?</h2>
+<p>A document with <code>dir="rtl"</code> 3000px wide, and a right-to-left panel inside it.</p>
+<table id="q1"></table>
+
+<h2>2. Whose <code>direction</code> turns the document?</h2>
+<p>The root and the body each with no <code>dir</code>, <code>rtl</code> or <code>ltr</code>, and the range across the page then has.</p>
+<table id="q2"></table>
+
+<h2>3. Does a layer pinned to the right edge sit on what can be scrolled to, and add nothing to it?</h2>
+<p>
+  An absolutely positioned box at <code>right: 0</code>, as wide as the
+  scrollable area (on the document, never less than <code>innerWidth</code>),
+  measured at three offsets: its left edge against the left edge of the
+  content, and the scrollable area before and after it was added.
+</p>
+<table id="q3"></table>
+
+<h2>4. Which insets hold a glued pair on a right-to-left scrollport?</h2>
+<p>
+  The pair a layer is glued to a scrollport with: an absolutely positioned
+  wrapper the size of the content, holding a <code>position: sticky</code>
+  child the size of the port, in a panel with <code>padding: 11px</code>. The
+  child asks for the padding back as negative insets. Each row is whether the
+  child sits on the padding box at five offsets.
+</p>
+<table id="q4"></table>
+
+<h2>5. What else reverses a scroller?</h2>
+<p>Left-to-right panels laid out with <code>flex-direction: row-reverse</code> and <code>column-reverse</code>.</p>
+<table id="q5"></table>
+
+<h2>6. What does a layer as wide as the window do to a page with a classic scrollbar?</h2>
+<p>
+  A page with a 15px scrollbar and nothing to scroll across, and a layer
+  <code>max(scrollWidth, innerWidth)</code> wide, pinned left on a
+  left-to-right page and right on a right-to-left one. An engine that draws no
+  gutter here has nothing to answer.
+</p>
+<table id="q6"></table>
+
+<h2>7. Where does a right-to-left panel's port begin when its scrollbar takes room?</h2>
+<p>
+  A panel with a 15px scrollbar, a 3px left border and a 6px right one, left
+  to right and right to left, each with and without
+  <code>scrollbar-gutter: stable both-edges</code>, scrolled to the middle of
+  its range. Where the port begins is where a box at <code>left: 0</code> is,
+  less the offset; against it, the left border box edge plus
+  <code>clientLeft</code>, the right border box edge less the right border and
+  <code>clientWidth</code>, and which of the two Leko reads — the first, unless
+  the panel is right to left and <code>clientLeft</code> counts nothing past
+  the left border. The range across is read too, and where the glued pair of
+  question 4 is held. An engine that draws no scrollbar or gutter that takes
+  room here answers the same for every reading.
+</p>
+<table id="q7"></table>
+
+<div id="frames"></div>
+
+<script>
+// Each probe is a function that runs inside its own frame and returns plain
+// data. It is written into the frame's own script, so it can read nothing of
+// this page's. It runs on a timer after the frame loads rather than on an
+// animation frame: WebKit runs no animation frames in a frame scrolled out of
+// view, and every read here is layout, which is synchronous anyway.
+const probe = (html, measure) =>
+  new Promise((resolve) => {
+    const id = Math.random().toString(36).slice(2)
+    const listener = (event) => {
+      if (event.data?.id !== id) return
+      removeEventListener('message', listener)
+      resolve(event.data.answer)
+    }
+    addEventListener('message', listener)
+    const frame = document.createElement('iframe')
+    frame.srcdoc = html.replace(
+      '</body>',
+      `<script>
+        addEventListener('load', () => setTimeout(() =>
+          parent.postMessage({ id: ${JSON.stringify(id)}, answer: (${measure})() }, '*')))
+      <\/script></body>`,
+    )
+    document.getElementById('frames').append(frame)
+  })
+
+// Shared by the probes, which are serialised one by one: written out again
+// inside each that uses it, by `withHelpers`.
+const helpers = `
+  const range = (get, set) => {
+    const was = get()
+    set(-1e6)
+    const least = get()
+    set(1e6)
+    const most = get()
+    set(was)
+    return [least, most]
+  }
+  const across = () => range(() => window.scrollX, (x) => window.scrollTo({ left: x, behavior: 'instant' }))
+  const near = (a, b) => Math.abs(a - b) < 0.5
+`
+const withHelpers = (body) => `() => { ${helpers} return (${body})() }`
+
+const page = (root, body, inside = '') => `<!doctype html>
+<html${root ? ` dir="${root}"` : ''}><head><style>
+  html, body { margin: 0 }
+  #wide { width: 3000px; height: 2000px; background: linear-gradient(90deg, #eee, #bbb) }
+  .panel { position: relative; width: 300px; height: 200px; overflow: auto; padding: 11px; border: 3px solid; margin: 40px }
+  .panel > .content { width: 900px; height: 600px; background: linear-gradient(90deg, #cde, #89a) }
+</style></head><body${body ? ` dir="${body}"` : ''}>${inside}</body></html>`
+
+const wideWithPanel = page('rtl', null, `
+  <div class="panel" id="panel"><div class="content" id="content"></div></div>
+  <div id="wide"></div>`)
+
+async function question1() {
+  return probe(wideWithPanel, withHelpers(() => {
+    const root = document.documentElement
+    const panel = document.getElementById('panel')
+    return {
+      document: { across: across(), limit: root.scrollWidth - root.clientWidth },
+      panel: {
+        direction: getComputedStyle(panel).direction,
+        across: range(() => panel.scrollLeft, (x) => (panel.scrollLeft = x)),
+        down: range(() => panel.scrollTop, (y) => (panel.scrollTop = y)),
+        limit: [panel.scrollWidth - panel.clientWidth, panel.scrollHeight - panel.clientHeight],
+      },
+    }
+  }))
+}
+
+const pairs = [
+  [null, null],
+  ['rtl', null],
+  [null, 'rtl'],
+  ['rtl', 'rtl'],
+  ['rtl', 'ltr'],
+  ['ltr', 'rtl'],
+]
+
+async function question2() {
+  const rows = []
+  for (const [root, body] of pairs) {
+    const answer = await probe(page(root, body, '<div id="wide"></div>'), withHelpers(() => ({
+      root: getComputedStyle(document.documentElement).direction,
+      body: getComputedStyle(document.body).direction,
+      across: across(),
+    })))
+    rows.push({ dirs: `html ${root ?? '-'} · body ${body ?? '-'}`, ...answer })
+  }
+  return rows
+}
+
+async function question3() {
+  return probe(wideWithPanel, withHelpers(() => {
+    const root = document.documentElement
+    const wide = document.getElementById('wide')
+    const panel = document.getElementById('panel')
+    const content = document.getElementById('content')
+    const layer = (parent, width, height) => {
+      const el = document.createElement('div')
+      Object.assign(el.style, { position: 'absolute', right: '0', top: '0', width: `${width}px`, height: `${height}px` })
+      parent.append(el)
+      return el
+    }
+    const left = (el) => el.getBoundingClientRect().left
+
+    const before = [root.scrollWidth, root.scrollHeight]
+    const onPage = layer(document.body, Math.max(root.scrollWidth, innerWidth), Math.max(root.scrollHeight, innerHeight))
+    const page = {
+      grew: root.scrollWidth !== before[0] || root.scrollHeight !== before[1],
+      rows: [-1e6, -1000, 0].map((x) => {
+        window.scrollTo({ left: x, behavior: 'instant' })
+        return { at: window.scrollX, layer: left(onPage), content: left(wide), on: near(left(onPage), left(wide)) }
+      }),
+    }
+    window.scrollTo({ left: 0, behavior: 'instant' })
+
+    // A panel's scrollable area may reach past the content by its own
+    // padding, so its left edge is read where it is the port's: scrolled all
+    // the way left. The layer has to stay at that distance from the content.
+    const inPanel = [panel.scrollWidth, panel.scrollHeight]
+    const onPanel = layer(panel, inPanel[0], inPanel[1])
+    panel.scrollLeft = -1e6
+    const gap = left(content) - (left(panel) + panel.clientLeft)
+    const panelAnswer = {
+      grew: panel.scrollWidth !== inPanel[0] || panel.scrollHeight !== inPanel[1],
+      rows: [-1e6, -300, 0].map((x) => {
+        panel.scrollLeft = x
+        const edge = left(content) - gap
+        return { at: panel.scrollLeft, layer: left(onPanel), edge, on: near(left(onPanel), edge) }
+      }),
+    }
+    return { page, panel: panelAnswer }
+  }))
+}
+
+const gluings = {
+  'wrapper right: 0 · held top, right -11': [{ right: '0' }, { top: '-11px', right: '-11px' }],
+  'wrapper right: 0 · held top, left -11': [{ right: '0' }, { top: '-11px', left: '-11px' }],
+  'wrapper left: 0 · held top, left -11': [{ left: '0' }, { top: '-11px', left: '-11px' }],
+}
+
+async function question4() {
+  return probe(page(null, null, '<div class="panel" id="panel" dir="rtl"><div class="content"></div></div>'),
+    `() => {
+      const gluings = ${JSON.stringify(gluings)}
+      const panel = document.getElementById('panel')
+      const [sw, sh, cw, ch] = [panel.scrollWidth, panel.scrollHeight, panel.clientWidth, panel.clientHeight]
+      const make = (parent, css) => {
+        const el = document.createElement('div')
+        Object.assign(el.style, css)
+        parent.append(el)
+        return el
+      }
+      const held = Object.entries(gluings).map(([name, [wrapper, child]]) => {
+        const w = make(panel, { position: 'absolute', top: '0', width: sw + 'px', height: sh + 'px', ...wrapper })
+        return [name, make(w, { position: 'sticky', width: cw + 'px', height: ch + 'px', ...child })]
+      })
+      const grew = panel.scrollWidth !== sw || panel.scrollHeight !== sh
+      const offsets = [[0, 0], [-200, 150], [-(sw - cw), sh - ch], [-(sw - cw), 0], [0, sh - ch]]
+      const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height] }
+      const rows = held.map(([name, el]) => ({
+        name,
+        on: offsets.map(([x, y]) => {
+          panel.scrollLeft = x
+          panel.scrollTop = y
+          const c = panel.getBoundingClientRect()
+          const port = [c.left + panel.clientLeft, c.top + panel.clientTop, cw, ch]
+          return box(el).every((n, i) => Math.abs(n - port[i]) < 0.5)
+        }),
+      }))
+      return { grew, rows }
+    }`)
+}
+
+async function question5() {
+  return probe(page(null, null, `
+    <div class="panel" id="row" style="display: flex; flex-direction: row-reverse"><div class="content" style="flex: none"></div></div>
+    <div class="panel" id="column" style="display: flex; flex-direction: column-reverse"><div class="content" style="flex: none"></div></div>`),
+    withHelpers(() => Object.fromEntries(['row', 'column'].map((id) => {
+      const el = document.getElementById(id)
+      return [id, {
+        direction: getComputedStyle(el).direction,
+        across: range(() => el.scrollLeft, (x) => (el.scrollLeft = x)),
+        down: range(() => el.scrollTop, (y) => (el.scrollTop = y)),
+      }]
+    }))))
+}
+
+async function question6() {
+  const rows = []
+  for (const [dir, side] of [['ltr', 'left'], ['rtl', 'right']]) {
+    const html = page(dir, null, '<div style="height: 2000px"></div>').replace(
+      '</style>',
+      'html::-webkit-scrollbar { width: 15px; height: 15px; background: #8884 } html::-webkit-scrollbar-thumb { background: #888 }</style>',
+    )
+    const answer = await probe(html, withHelpers(`() => {
+      const root = document.documentElement
+      const before = { scrollWidth: root.scrollWidth, clientWidth: root.clientWidth, clientHeight: root.clientHeight, innerWidth }
+      const el = document.createElement('div')
+      Object.assign(el.style, { position: 'absolute', ${side}: '0', top: '0', width: Math.max(root.scrollWidth, innerWidth) + 'px', height: '10px' })
+      document.body.append(el)
+      return { before, after: { scrollWidth: root.scrollWidth, clientHeight: root.clientHeight }, across: across() }
+    }`))
+    rows.push({ dir, side, ...answer })
+  }
+  return rows
+}
+
+async function question7() {
+  const both = 'style="scrollbar-gutter: stable both-edges"'
+  const panels = { ltr: 'dir="ltr"', rtl: 'dir="rtl"', ltrBoth: `dir="ltr" ${both}`, rtlBoth: `dir="rtl" ${both}` }
+  const html = page(null, null, Object.entries(panels).map(([id, attrs]) =>
+    `<div class="panel barred" id="${id}" ${attrs}><div class="content"></div></div>`).join('')).replace(
+    '</style>',
+    '.barred { border-width: 3px 6px 3px 3px } .barred::-webkit-scrollbar { width: 15px; height: 15px; background: #8884 } .barred::-webkit-scrollbar-thumb { background: #888 }</style>',
+  )
+  return probe(html, withHelpers(`() => Object.fromEntries(${JSON.stringify(Object.keys(panels))}.map((id) => {
+    const panel = document.getElementById(id)
+    const across = range(() => panel.scrollLeft, (x) => (panel.scrollLeft = x))
+    // The glued pair of question 4, pinned on the side the panel starts from.
+    const rtl = getComputedStyle(panel).direction === 'rtl'
+    const wrapper = document.createElement('div')
+    Object.assign(wrapper.style, { position: 'absolute', top: '0', [rtl ? 'right' : 'left']: '0', width: panel.scrollWidth + 'px', height: panel.scrollHeight + 'px', pointerEvents: 'none' })
+    const held = document.createElement('div')
+    Object.assign(held.style, { position: 'sticky', top: '-11px', [rtl ? 'right' : 'left']: '-11px', width: panel.clientWidth + 'px', height: panel.clientHeight + 'px', pointerEvents: 'none' })
+    wrapper.append(held)
+    panel.append(wrapper)
+    // A box at \`left: 0\` begins at the port's left edge with the panel at 0,
+    // and moves with the panel's scroll from there, so less the offset it is
+    // the port at any offset — including in an engine that cannot stand at 0.
+    const marker = document.createElement('div')
+    Object.assign(marker.style, { position: 'absolute', left: '0', top: '0', width: '1px', height: '1px' })
+    panel.append(marker)
+    panel.scrollLeft = (across[0] + across[1]) / 2
+    const r = panel.getBoundingClientRect()
+    const style = getComputedStyle(panel)
+    const left = parseFloat(style.borderLeftWidth)
+    const port = marker.getBoundingClientRect().left + panel.scrollLeft - r.left
+    const fromLeft = panel.clientLeft
+    const fromRight = r.width - parseFloat(style.borderRightWidth) - panel.clientWidth
+    const counted = panel.clientLeft - left >= 1
+    return [id, {
+      room: r.width - left - parseFloat(style.borderRightWidth) - panel.clientWidth,
+      across,
+      port,
+      fromLeft,
+      fromRight,
+      reads: !rtl || counted ? fromLeft : fromRight,
+      glued: held.getBoundingClientRect().left - r.left,
+    }]
+  }))`))
+}
+
+// The answers as the design reads them, and whether each holds here.
+function judge(q1, q2, q3, q4, q5, q6, q7) {
+  const sideways = q2.filter((r) => r.across[0] !== r.across[1])
+  const gutter = q6.filter((r) => r.before.clientWidth < r.before.innerWidth)
+  return {
+    range: {
+      holds:
+        q1.document.across[0] === -q1.document.limit && q1.document.across[1] === 0 &&
+        q1.panel.across[0] === -q1.panel.limit[0] && q1.panel.across[1] === 0 &&
+        q1.panel.down[0] === 0 && q1.panel.down[1] === q1.panel.limit[1],
+      says: `the document [${q1.document.across}], the panel across [${q1.panel.across}] and down [${q1.panel.down}]`,
+    },
+    body: {
+      holds: sideways.length > 0 && sideways.every((r) => (r.body === 'rtl') === (r.across[0] < 0)),
+      says: q2.map((r) => `${r.dirs}: [${r.across}]`).join('; '),
+    },
+    pinned: {
+      holds: !q3.page.grew && !q3.panel.grew && q3.page.rows.every((r) => r.on) && q3.panel.rows.every((r) => r.on),
+      says: `on the page ${q3.page.rows.map((r) => r.on).join(', ')}, grew ${q3.page.grew}; in the panel ${q3.panel.rows.map((r) => r.on).join(', ')}, grew ${q3.panel.grew}`,
+    },
+    glued: {
+      holds: !q4.grew && q4.rows[0].on.every(Boolean),
+      says: q4.rows.map((r) => `${r.name}: ${r.on.filter(Boolean).length} of ${r.on.length}`).join('; '),
+    },
+    reversed: {
+      says: `row-reverse across [${q5.row.across}] down [${q5.row.down}]; column-reverse across [${q5.column.across}] down [${q5.column.down}]`,
+    },
+    gutter: {
+      says: gutter.length === 0
+        ? 'no classic scrollbar in this engine'
+        : gutter.map((r) => `${r.dir}, pinned ${r.side}: scrollWidth ${r.before.scrollWidth} → ${r.after.scrollWidth}, clientHeight ${r.before.clientHeight} → ${r.after.clientHeight}, across [${r.across}]`).join('; '),
+    },
+    port: {
+      holds: Object.values(q7).every((p) => p.port !== null && Math.abs(p.reads - p.port) < 0.5),
+      says: Object.entries(q7).map(([id, p]) => `${id}: room ${p.room}, across [${p.across}], port at ${p.port}, clientLeft says ${p.fromLeft}, the right border says ${p.fromRight}, Leko reads ${p.reads}, a glued pair at ${p.glued}`).join('; '),
+    },
+  }
+}
+
+const cell = (holds) => (holds === undefined ? '' : `<span class="${holds ? 'yes' : 'no'}">${holds ? 'holds' : 'does not hold'}</span>`)
+
+function render(verdict) {
+  const ids = { range: 'q1', body: 'q2', pinned: 'q3', glued: 'q4', reversed: 'q5', gutter: 'q6', port: 'q7' }
+  for (const [key, { holds, says }] of Object.entries(verdict)) {
+    document.getElementById(ids[key]).innerHTML = `<tr><td>${cell(holds)}</td><td>${says}</td></tr>`
+  }
+}
+
+async function measure() {
+  const answers = [await question1(), await question2(), await question3(), await question4(), await question5(), await question6(), await question7()]
+  const verdict = judge(...answers)
+  render(verdict)
+  return verdict
+}
+
+document.getElementById('env').textContent = navigator.userAgent
+window.spikeRightToLeft = { measure: () => running }
+const running = measure()
+</script>
+</body>
+</html>

@@ -15,9 +15,12 @@ import {
   heldAgainst,
   inset,
   type Point,
+  reach,
+  type Reach,
   type Rect,
   type Room,
   shift,
+  type Size,
   type StickyInsets,
 } from './geometry.js'
 
@@ -241,11 +244,25 @@ export function scrollportOf(surface: Surface): Rect | undefined {
   const el = surface.element
   const r = el.getBoundingClientRect()
   return {
-    x: r.left + el.clientLeft,
+    x: portLeft(el, r),
     y: r.top + el.clientTop,
     width: el.clientWidth,
     height: el.clientHeight,
   }
+}
+
+/**
+ * Where `el`'s client box begins across, on screen, given `box`, its border
+ * box there. A right-to-left box whose `clientLeft` counts nothing past its
+ * left border is read from its right border instead, for the scrollbar WebKit
+ * leaves out of it — DESIGN.md, **A right-to-left surface scrolls from its
+ * right edge, and its layers are pinned there**.
+ */
+function portLeft(el: Element, box: DOMRect): number {
+  const style = getComputedStyle(el)
+  const counted = el.clientLeft - px(style.borderLeftWidth) >= 1
+  if (style.direction !== 'rtl' || counted) return box.left + el.clientLeft
+  return box.right - px(style.borderRightWidth) - el.clientWidth
 }
 
 /**
@@ -295,39 +312,113 @@ function carriedBy(node: Element | null): Carried {
 }
 
 /**
+ * Whether `surface` scrolls from its right edge, which is where its layers are
+ * then pinned — DESIGN.md, **A right-to-left surface scrolls from its right
+ * edge, and its layers are pinned there**, which also says why the document
+ * answers from the body.
+ */
+export function rightToLeft(surface: Surface): boolean {
+  if (surface.kind === 'viewport') return false
+  const el =
+    surface.kind === 'document' ? (document.body ?? document.documentElement) : surface.element
+  return getComputedStyle(el).direction === 'rtl'
+}
+
+/**
+ * The size of the layer on `surface`: the whole scrollable area, not just the
+ * visible part, or on a layer held on a port, the port.
+ *
+ * The viewport's is `innerWidth` and `innerHeight`, the scrollbar's gutter
+ * included, and deliberately not the layout viewport a fixed box is laid out
+ * against, which is the tighter and more obviously correct number. DESIGN.md
+ * argues that under **That layer is sized past the layout viewport on purpose,
+ * gutter included**, with what `spike/the-scrollbar-gutter/` measured for it.
+ */
+export function extentOf(surface: Surface): Size {
+  if (surface.kind === 'viewport') return { width: window.innerWidth, height: window.innerHeight }
+  if (surface.kind === 'glued') {
+    return { width: surface.element.clientWidth, height: surface.element.clientHeight }
+  }
+  if (surface.kind === 'scroller') {
+    return { width: surface.element.scrollWidth, height: surface.element.scrollHeight }
+  }
+  const root = document.documentElement
+  return {
+    width: Math.max(root.scrollWidth, window.innerWidth),
+    height: Math.max(root.scrollHeight, window.innerHeight),
+  }
+}
+
+/** The element whose scroll is a scrollable surface's: the scroller, or the root for the document. */
+const scrolling = (surface: Surface): Element =>
+  surface.kind === 'scroller' ? surface.element : document.documentElement
+
+/** A scrollable surface's port, as a size. */
+const portSizeOf = (surface: Surface): Size => {
+  const el = scrolling(surface)
+  return { width: el.clientWidth, height: el.clientHeight }
+}
+
+/** Where a scrollable surface stands, in its own scroll offsets, as it reports them. */
+export function offsetOf(surface: Surface): Point {
+  if (surface.kind === 'scroller') {
+    return { x: surface.element.scrollLeft, y: surface.element.scrollTop }
+  }
+  return { x: window.scrollX, y: window.scrollY }
+}
+
+/** The offsets a scrollable surface can stand at; see {@link Reach}. */
+export function reachOf(surface: Surface): Reach {
+  const el = scrolling(surface)
+  return reach(
+    { width: el.scrollWidth, height: el.scrollHeight },
+    portSizeOf(surface),
+    rightToLeft(surface),
+  )
+}
+
+/**
+ * How far the port has gone into the layer on `surface`, from the layer's own
+ * top-left corner: never negative, in either direction. The viewport's layer
+ * and a glued one are the port, so neither has gone anywhere.
+ */
+export function scrolledOf(surface: Surface): Point {
+  if (surface.kind === 'viewport' || surface.kind === 'glued') return { x: 0, y: 0 }
+  const at = offsetOf(surface)
+  const { least } = reach(extentOf(surface), portSizeOf(surface), rightToLeft(surface))
+  return { x: at.x - least.x, y: at.y - least.y }
+}
+
+/**
  * Where this surface's coordinate space begins, seen from the viewport's.
  *
  * The two spaces differ by a translation and nothing else, and this is the
- * translation: the point on screen that the layer calls its own zero. A
- * document scrolled down 200px has its origin 200px above the top of the
- * screen, so this answers `{0, -200}`; a scroller's is inside its border,
- * moved by however far its content has been scrolled. Add it to a rect in this
- * space and the rect is on screen; take it away from one on screen and the
- * rect is in this space. {@link rectWithin} is the second of those, written
- * out.
+ * translation: the point on screen that the layer calls its own zero, which is
+ * the layer's top-left corner. A document scrolled down 200px has its origin
+ * 200px above the top of the screen, so this answers `{0, -200}`; a scroller's
+ * is inside its border, moved by however far its port has gone into the layer
+ * ({@link scrolledOf}). Add it to a rect in this space and the rect is on
+ * screen; take it away from one on screen and the rect is in this space.
+ * {@link rectWithin} is the second of those, written out.
  *
- * **Read once a draw, not once an element.** A scroller is the only kind that
- * costs anything — one `getBoundingClientRect` on the container — and a step
- * whose region unions four elements inside one used to pay for that four
- * times, because the container was measured again beside every element. The
- * surface is the same for all of them, so the answer is too.
+ * **Read once a draw, not once an element.** A scroller is the kind that costs
+ * most — one `getBoundingClientRect` on the container — and a step whose region
+ * unions four elements inside one used to pay for that four times, because the
+ * container was measured again beside every element. The surface is the same
+ * for all of them, so the answer is too.
  *
- * `Scrim.seen()` says the same thing about the same surfaces with no read at
- * all, because a layer already sits in the space it is asking about. This is
- * for callers that are outside it and holding boxes read on screen.
+ * `Scrim.seen()` answers the same {@link scrolledOf} from inside the layer. This
+ * is for callers that are outside it and holding boxes read on screen.
  */
 export function originOf(surface: Surface): Point {
   if (surface.kind === 'viewport') return { x: 0, y: 0 }
-  if (surface.kind === 'document') return { x: -window.scrollX, y: -window.scrollY }
+  const scrolled = scrolledOf(surface)
+  if (surface.kind === 'document') return { x: -scrolled.x, y: -scrolled.y }
   const container = surface.element
   const c = container.getBoundingClientRect()
-  // A glued layer is held on the padding box and the scroll goes by underneath
-  // it, so its space begins there and the offsets are no part of it. That is
-  // the whole of the difference between the two kinds.
-  const scrolled = surface.kind === 'scroller'
   return {
-    x: c.left + container.clientLeft - (scrolled ? container.scrollLeft : 0),
-    y: c.top + container.clientTop - (scrolled ? container.scrollTop : 0),
+    x: portLeft(container, c) - scrolled.x,
+    y: c.top + container.clientTop - scrolled.y,
   }
 }
 

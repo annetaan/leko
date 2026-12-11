@@ -3,7 +3,7 @@ import { commands } from 'vitest/browser'
 
 import { type Cutout, ease } from './geometry.js'
 import { Scrim } from './scrim.js'
-import type { Surface } from './surface.js'
+import { rectWithin, type Surface } from './surface.js'
 
 // The scrim's own promises, tested through the styles it writes. What the
 // mask looks like is geometry.test.ts's business; what is pinned here is that
@@ -17,7 +17,9 @@ afterEach(async () => {
   vi.restoreAllMocks()
   for (const scrim of scrims.splice(0)) scrim.destroy()
   for (const restore of gutters.splice(0)) restore()
-  for (const box of panels.splice(0)) box.remove()
+  for (const box of boxes.splice(0)) box.remove()
+  document.documentElement.removeAttribute('dir')
+  window.scrollTo(0, 0)
 })
 
 function mountScrim(surface: Surface = { kind: 'document' }): Scrim {
@@ -99,7 +101,7 @@ test('the gutter going mid-step leaves the viewport layer covering everything', 
 })
 
 /** A panel with more inside it than it shows, cleaned up after the test. */
-function panel(): HTMLElement {
+function panel(style: Partial<CSSStyleDeclaration> = {}): HTMLElement {
   const box = document.createElement('div')
   Object.assign(box.style, {
     position: 'relative',
@@ -108,16 +110,17 @@ function panel(): HTMLElement {
     overflow: 'auto',
     border: '7px solid black',
     padding: '11px',
+    ...style,
   })
   const content = document.createElement('div')
   Object.assign(content.style, { width: '900px', height: '900px' })
   box.append(content)
   document.body.append(box)
-  panels.push(box)
+  boxes.push(box)
   return box
 }
 
-const panels: HTMLElement[] = []
+const boxes: HTMLElement[] = []
 
 test('a glued layer sits on the scrollport at every offset', () => {
   // DESIGN.md, **A layer glued to a scrollport is what `position: fixed` cannot
@@ -156,6 +159,248 @@ test('a glued layer does not grow the scroller it is mounted in', () => {
   mountScrim({ kind: 'glued', element: box })
   expect(box.scrollWidth).toBe(w)
   expect(box.scrollHeight).toBe(h)
+})
+
+// Right to left. A right-to-left surface scrolls from its right edge, so its
+// layers are pinned there — DESIGN.md, **A right-to-left surface scrolls from
+// its right edge, and its layers are pinned there**. What is asked of each is
+// what is asked of a left-to-right one: the part on screen is dimmed and
+// blocked wherever the surface has been scrolled to.
+
+/** A right-to-left page wider and taller than the screen. */
+function rightToLeftPage(): HTMLElement {
+  document.documentElement.dir = 'rtl'
+  const wide = document.createElement('div')
+  Object.assign(wide.style, { width: '3000px', height: '3000px', position: 'relative' })
+  document.body.append(wide)
+  boxes.push(wide)
+  return wide
+}
+
+/** A button placed `inline` from the start edge of `parent`, which is its right edge here. */
+function button(parent: HTMLElement, inline: number, top: number): HTMLElement {
+  const el = document.createElement('button')
+  Object.assign(el.style, {
+    position: 'absolute',
+    insetInlineStart: `${inline}px`,
+    top: `${top}px`,
+    width: '120px',
+    height: '40px',
+  })
+  parent.append(el)
+  return el
+}
+
+/** The client box of `box` on screen. */
+const portOf = (box: HTMLElement): DOMRect => {
+  const r = box.getBoundingClientRect()
+  return new DOMRect(
+    r.left + box.clientLeft,
+    r.top + box.clientTop,
+    box.clientWidth,
+    box.clientHeight,
+  )
+}
+
+/** The layout viewport, which is what can be seen of the page. */
+const screenRect = (): DOMRect =>
+  new DOMRect(0, 0, document.documentElement.clientWidth, document.documentElement.clientHeight)
+
+/**
+ * Whether `scrim` dims all of `seen` and catches a press at each of its
+ * corners and its middle, with no hole cut.
+ */
+function covers(scrim: Scrim, seen: DOMRect): void {
+  const on = scrim.element.getBoundingClientRect()
+  expect(on.left).toBeLessThanOrEqual(seen.left + 0.5)
+  expect(on.top).toBeLessThanOrEqual(seen.top + 0.5)
+  expect(on.right).toBeGreaterThanOrEqual(seen.right - 0.5)
+  expect(on.bottom).toBeGreaterThanOrEqual(seen.bottom - 0.5)
+  for (const [x, y] of [
+    [seen.left + 2, seen.top + 2],
+    [seen.right - 2, seen.top + 2],
+    [seen.left + 2, seen.bottom - 2],
+    [seen.right - 2, seen.bottom - 2],
+    [seen.left + seen.width / 2, seen.top + seen.height / 2],
+  ]) {
+    expect(document.elementFromPoint(x!, y!)?.className).toBe('leko-block')
+  }
+}
+
+test('a right-to-left document is covered wherever it is scrolled', () => {
+  rightToLeftPage()
+  for (const x of [-1e6, -1000, 0]) {
+    window.scrollTo(x, 1200)
+    const scrim = mountScrim()
+    covers(scrim, screenRect())
+    scrims.splice(scrims.indexOf(scrim), 1)
+    scrim.destroy()
+  }
+})
+
+test('a right-to-left scroller is covered wherever it is scrolled', () => {
+  const box = panel({ direction: 'rtl' })
+  for (const [x, y] of [
+    [-1e6, 300],
+    [-350, 120],
+    [0, 0],
+  ]) {
+    box.scrollTo(x!, y!)
+    const scrim = mountScrim({ kind: 'scroller', element: box })
+    covers(scrim, portOf(box))
+    scrims.splice(scrims.indexOf(scrim), 1)
+    scrim.destroy()
+  }
+})
+
+test('a glued layer sits on a right-to-left scrollport at every offset', () => {
+  const box = panel({ direction: 'rtl' })
+  const scrim = mountScrim({ kind: 'glued', element: box })
+  for (const [x, y] of [
+    [0, 0],
+    [-180, 240],
+    [-box.scrollWidth, box.scrollHeight],
+  ]) {
+    box.scrollTo(x!, y!)
+    const on = scrim.element.getBoundingClientRect()
+    const want = portOf(box)
+    expect(on.left).toBeCloseTo(want.left, 1)
+    expect(on.top).toBeCloseTo(want.top, 1)
+    expect(on.width).toBeCloseTo(want.width, 1)
+    expect(on.height).toBeCloseTo(want.height, 1)
+  }
+})
+
+test('a hole in a right-to-left panel whose scrollbar takes room opens its whole target', () => {
+  // `spike/a-right-to-left-scroll/`, question 7. Not a glued layer with a
+  // gutter on both edges, which Chromium holds a gutter off — DESIGN.md, **A
+  // right-to-left surface scrolls from its right edge, and its layers are
+  // pinned there**.
+  const sheet = document.createElement('style')
+  sheet.textContent = '.barred::-webkit-scrollbar { width: 15px; height: 15px }'
+  document.head.append(sheet)
+  try {
+    for (const [kind, gutter] of [
+      ['scroller', 'auto'],
+      ['glued', 'auto'],
+      ['scroller', 'stable both-edges'],
+    ] as const) {
+      const box = panel({ direction: 'rtl', width: '300px', height: '200px' })
+      box.style.setProperty('scrollbar-gutter', gutter)
+      box.className = 'barred'
+      const content = box.firstElementChild as HTMLElement
+      content.style.position = 'relative'
+      const target = button(content, 400, 300)
+      target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+      const surface: Surface = { kind, element: box }
+      const scrim = mountScrim(surface)
+      const r = rectWithin(target, surface)
+      scrim.set([
+        {
+          x: r.x - 8,
+          y: r.y - 8,
+          width: r.width + 16,
+          height: r.height + 16,
+          radius: 0,
+          interactive: true,
+        },
+      ])
+      const t = target.getBoundingClientRect()
+      const at = (x: number): string => {
+        const hit = document.elementFromPoint(x, t.top + t.height / 2)
+        return hit === target ? 'target' : String(hit?.className)
+      }
+      expect(
+        [at(t.left + 3), at(t.right - 3), at(t.left - 12), at(t.right + 12)],
+        `${kind}, ${gutter}`,
+      ).toEqual(['target', 'target', 'leko-block', 'leko-block'])
+    }
+  } finally {
+    sheet.remove()
+  }
+})
+
+test('a right-to-left layer does not grow what it is mounted in', () => {
+  rightToLeftPage()
+  const root = document.documentElement
+  window.scrollTo(-1e6, 0)
+  const page = [root.scrollWidth, root.scrollHeight, window.scrollX]
+  mountScrim()
+  expect([root.scrollWidth, root.scrollHeight, window.scrollX]).toEqual(page)
+
+  for (const kind of ['scroller', 'glued'] as const) {
+    const box = panel({ direction: 'rtl' })
+    box.scrollTo(-1e6, 0)
+    const scrolls = [box.scrollWidth, box.scrollHeight, box.scrollLeft]
+    mountScrim({ kind, element: box })
+    expect([box.scrollWidth, box.scrollHeight, box.scrollLeft]).toEqual(scrolls)
+  }
+})
+
+test('the anchor marker sits on a right-to-left hole', () => {
+  const wide = rightToLeftPage()
+  const target = button(wide, 1300, 1500)
+  const box = panel({
+    direction: 'rtl',
+    position: 'absolute',
+    insetInlineStart: '1200px',
+    top: '1700px',
+  })
+  wide.append(box)
+  const content = box.firstElementChild as HTMLElement
+  content.style.position = 'relative'
+  const deep = button(content, 600, 500)
+
+  for (const [surface, el, beside] of [
+    [{ kind: 'document' }, target, button(wide, 1300, 1560)],
+    [{ kind: 'scroller', element: box }, deep, button(content, 600, 550)],
+  ] as const) {
+    // Into the middle of the screen, which is a long way left of where either
+    // surface starts.
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+    expect(surface.kind === 'scroller' ? box.scrollLeft : window.scrollX).toBeLessThan(0)
+    const scrim = mountScrim(surface)
+    scrim.set([{ ...rectWithin(el, surface), radius: 0, interactive: true }])
+    scrim.anchorTo('bottom')
+    const marker = document.querySelector('.leko-anchor')!.getBoundingClientRect()
+    const t = el.getBoundingClientRect()
+    expect(marker.left).toBeCloseTo(t.left + t.width / 2, 1)
+    expect(marker.top).toBeCloseTo(t.bottom, 1)
+    // And the hole the marker sits on is the only way through, with the
+    // button just under it as blocked as the rest.
+    expect(document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2)).toBe(el)
+    const b = beside.getBoundingClientRect()
+    expect(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.className).toBe(
+      'leko-block',
+    )
+    scrims.splice(scrims.indexOf(scrim), 1)
+    scrim.destroy()
+  }
+})
+
+test('an opening on a right-to-left page starts from what is on screen', () => {
+  rightToLeftPage()
+  const box = panel({ direction: 'rtl' })
+  window.scrollTo(-1000, 1200)
+  box.scrollTo(-350, 120)
+  for (const [surface, seen] of [
+    [{ kind: 'document' }, () => new DOMRect(0, 0, window.innerWidth, window.innerHeight)],
+    [{ kind: 'scroller', element: box }, () => portOf(box)],
+  ] as const) {
+    const scrim = mountScrim(surface)
+    const from = scrim.seen()
+    scrim.converge([hole(0)], from)
+    const layer = scrim.element.getBoundingClientRect()
+    const want = seen()
+    expect(layer.left + from.x).toBeCloseTo(want.left, 1)
+    expect(layer.top + from.y).toBeCloseTo(want.top, 1)
+    expect(from.width).toBeCloseTo(want.width, 1)
+    expect(from.height).toBeCloseTo(want.height, 1)
+    // Inside the layer, which is all a cutout can be drawn in: a box outside
+    // it is clipped to nothing and the opening has nothing to converge from.
+    expect(from.x).toBeGreaterThanOrEqual(0)
+    expect(from.x + from.width).toBeLessThanOrEqual(layer.width + 0.5)
+  }
 })
 
 // The handover between the two frame loops this class has running. Which of

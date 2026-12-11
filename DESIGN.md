@@ -1271,13 +1271,59 @@ and writes the layers, **at step boundaries, never per frame**.
   padding box of a panel with `padding: 11px` — which leaves that padding
   undimmed, and makes a reading taken against the padding box call a pinned
   header riding by exactly the same amount. So the reading compares against the
-  content box, and the glued child asks the padding back as a negative inset,
-  which puts it on the padding box at both ends of both axes. Those insets are
+  content box, and the glued child asks the padding back as negative insets,
+  `top` and `left`, which puts it on the padding box at both ends of both axes;
+  in a right-to-left scroller the wrapper is pinned right and the inset across
+  is `right`, the bullet below. Those insets are
   what Leko writes, so the spelling above is table 3's rather than the shipped
   one: table 6 of the same page is what measured this one, in the same four
   engines. For a target in the page this shape is not needed: the document's
   scrollport is the viewport, and that is the fixed layer, saying the same
   thing more cheaply.
+- **A right-to-left surface scrolls from its right edge, and its layers are
+  pinned there.** Content wider than a right-to-left page hangs off to the
+  left, and the page's offset across runs from minus its limit to 0, the
+  document and a panel alike, in all three engines. A layer at `left: 0` as
+  wide as the scrollable area lies to the right of the content, over nothing
+  anybody can scroll to, so the part scrolled into went undimmed and unblocked;
+  and a destination held within `[0, limit]` came out as 0, the start, with the
+  target lost. So a layer on a right-to-left document or scroller is pinned at
+  `right: 0`, which with its width puts it on exactly what can be scrolled to
+  and adds nothing to it, and its space begins at its own top-left corner — the
+  left edge of the scrollable area — so everything written inside it is
+  unchanged. Where the port is into that space is the offset less the least it
+  can be, and a scroll is held within the offsets the port can stand at. Where
+  the port begins on screen is `clientLeft` past the left border edge, unless
+  the surface is right to left and `clientLeft` counts nothing past the
+  border; then it is read from the right border. WebKit puts a right-to-left
+  scroller's scrollbar, where it takes room, on its left and leaves it out of
+  `clientLeft`, so a port read from the left border there began one scrollbar
+  short of the layer pinned right, and every hole sat that far to the right of
+  its target. Chromium counts its scrollbar in `clientLeft`, and with
+  `scrollbar-gutter: stable both-edges` keeps a gutter between the right
+  border and the port, which a reading from the right border alone misses.
+  Chromium also ends a right-to-left range short of 0 where it keeps a gutter,
+  by the two gutters with both edges, which nothing short of writing to the
+  port tells; so a frame of the glide remembers the offset the port took
+  rather than the one written, and a port held at its end is not the viewer
+  taking over. Taken for the viewer, an outer stage aimed at 0 stopped and the
+  stage inside it never ran; asked of the port up front, by a write and a
+  restore, every right-to-left port of a step froze a scroll already under way
+  and made the page hear one nobody made, even where nothing had to move. One
+  thing Chromium does with that gutter is not turned: a glued pair is held a
+  gutter off, left to right as well.
+  A glued pair mirrors the same way, the bullet above. `right: 0` rather than a
+  `left` worked out from `clientWidth`, for the reason **That layer is sized
+  past the layout viewport on purpose, gutter included** gives: a gutter coming
+  or going moves the content and a layer pinned right together. The
+  document's direction is read from the body, which every engine follows; where
+  the root and the body both carry `dir` and disagree, WebKit lets the page
+  scroll across neither way, and either answer covers what is on screen. Only
+  `direction` is read: `flex-direction: row-reverse` and `column-reverse`
+  reverse a scroller too, and `writing-mode: vertical-rl` does, and they stay
+  read as left to right
+  ([`spike/a-right-to-left-scroll/`](spike/a-right-to-left-scroll/), and
+  `right-to-left.ts`).
 - **What the two states can get wrong is the layer, not where the hole is.**
   Every case below is a reading that picks one state where the other was meant,
   and each is named rather than hidden — but a layer is only what the hole is
@@ -1426,7 +1472,10 @@ tour is for.
   target hanging off an edge the page is already against — because there is
   nothing to glide to.
 - **The destination is clamped once, before the first frame**, to the range
-  the page can reach: `scrollHeight` less `clientHeight`, and the same across.
+  the page can reach: from 0 to `scrollHeight` less `clientHeight` down, and
+  the same across, which on a right-to-left page runs from minus that to 0 —
+  **A right-to-left surface scrolls from its right edge, and its layers are
+  pinned there**, which also says why a frame keeps what the port took.
   The geometry does not clamp, and a port clamps whatever is written to it, so
   a loop writing offsets past the end would read them back clamped and take
   that for the viewer. The range is read up front, where reading layout is
@@ -1437,7 +1486,8 @@ tour is for.
   its one exception.
 - **The viewer taking over.** Each frame reads the page's offset before it
   writes one, and where the page is not within a pixel of where the last frame
-  left it, somebody else moved it: the loop stops, and the step is drawn where
+  left it — the offset read back after that frame's write — somebody else
+  moved it: the loop stops, and the step is drawn where
   the page is. Their scroll is not Leko's to undo. That read is of a scroll
   offset, during a scroll Leko started, and **The morph** says next to the rule
   why it is neither layout nor the viewer's scroll. A pixel rather than
@@ -1622,8 +1672,8 @@ tour is for.
   staged scroll works out every destination before it writes any of them, and
   the port after each one is measured against the move that will happen rather
   than the one that was asked for — so what the port would have clamped has to
-  be clamped in the fold, from that port's own limit, which is why those limits
-  are read up front and handed in with the ports.
+  be clamped in the fold, to the offsets that port can stand at, which is why
+  each port's range is read up front and handed in with it.
 - **`scroll-margin` on the target wins over the step's `padding`** wherever it
   asks for more. Chrome named in `hostChrome` is already off the page's port;
   `scroll-margin` stays the application's word for chrome it did not name, or

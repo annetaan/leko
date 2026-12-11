@@ -18,8 +18,12 @@ import {
   union,
 } from './geometry.js'
 import { animates, prefersReducedMotion } from './motion.js'
-import type { Surface } from './surface.js'
+import { extentOf, rightToLeft, scrolledOf, type Surface } from './surface.js'
 import { chrome } from './chrome.js'
+
+/** A box's inset across, written from the right edge or from the left. */
+const across = (fromRight: boolean, inset: number): { left: string; right: string } =>
+  fromRight ? { left: 'auto', right: `${inset}px` } : { left: `${inset}px`, right: 'auto' }
 
 /**
  * The name the message anchors to. Declared here because this is the file that
@@ -107,7 +111,15 @@ export class Scrim {
    * box rather than the content box. DESIGN.md, **A layer glued to a
    * scrollport is what `position: fixed` cannot say**.
    */
-  private gluePad = { top: 0, left: 0 }
+  private gluePad = { top: 0, left: 0, right: 0 }
+  /**
+   * Whether the surface scrolls from its right edge, kept from {@link measure}
+   * for the reason {@link width} is: it decides which edge {@link resize} and
+   * {@link markAnchor} write from, and a write must not read the page.
+   * DESIGN.md, **A right-to-left surface scrolls from its right edge, and its
+   * layers are pinned there**.
+   */
+  private fromRight = false
   /**
    * The pair a glued layer is mounted through, or `undefined` on any other.
    *
@@ -226,7 +238,6 @@ export class Scrim {
     el.setAttribute('aria-hidden', 'true')
     Object.assign(el.style, {
       position,
-      left: '0',
       top: '0',
       background: 'var(--leko-scrim-color, rgb(0 0 0 / 0.45))',
       forcedColorAdjust: 'none',
@@ -242,7 +253,6 @@ export class Scrim {
     blocking.setAttribute('aria-hidden', 'true')
     Object.assign(blocking.style, {
       position,
-      left: '0',
       top: '0',
       // The same stacking level as the scrim, and after it in the tree, so a
       // rectangle over a hole is above the scrim that has no paint there.
@@ -258,7 +268,6 @@ export class Scrim {
       halos.setAttribute('aria-hidden', 'true')
       Object.assign(halos.style, {
         position,
-        left: '0',
         top: '0',
         // With the scrim and after the blocking in the tree, so the paint
         // lands on top of both. Paint is all it is.
@@ -285,7 +294,6 @@ export class Scrim {
     wrapper.setAttribute('aria-hidden', 'true')
     Object.assign(wrapper.style, {
       position: 'absolute',
-      left: '0',
       top: '0',
       zIndex: 'var(--leko-z, 9999)',
       pointerEvents: 'none',
@@ -377,19 +385,25 @@ export class Scrim {
       this.marker = mark
       this.mount().append(mark)
     }
-    Object.assign(this.marker.style, { left: `${x}px`, top: `${y}px` })
+    const pinned = this.pinnedRight()
+    Object.assign(this.marker.style, {
+      top: `${y}px`,
+      ...across(pinned, pinned ? this.width - x : x),
+    })
   }
 
   /**
-   * Read the surface's size. The whole scrollable area, not just the visible
-   * part — or, on the viewport's layer, the viewport itself, which is all there
-   * is to cover.
-   *
-   * That is `innerWidth` and `innerHeight`, the scrollbar's gutter included,
-   * and deliberately not the layout viewport a fixed box is laid out against,
-   * which is the tighter and more obviously correct number. DESIGN.md argues
-   * that under **That layer is sized past the layout viewport on purpose,
-   * gutter included**, with what `spike/the-scrollbar-gutter/` measured for it.
+   * Whether this layer is pinned to the right edge of what it is positioned
+   * against, which is every layer on a surface that scrolls from there except
+   * those held on a port: the viewport's, and the three inside a glued pair.
+   */
+  private pinnedRight(): boolean {
+    return this.fromRight && (this.surface.kind === 'document' || this.surface.kind === 'scroller')
+  }
+
+  /**
+   * Read the surface's size, which is {@link extentOf}'s to say, and which edge
+   * it scrolls from.
    *
    * A read and nothing else: {@link resize}, {@link set} and {@link converge}
    * write from the numbers this took. Called after the layer is mounted and
@@ -398,34 +412,24 @@ export class Scrim {
    * then reads, then writes**. The order is a promise the types cannot spell.
    */
   measure(): void {
-    const root = document.documentElement
     const surface = this.surface
+    const { width, height } = extentOf(surface)
+    this.width = width
+    this.height = height
+    this.fromRight = rightToLeft(surface)
     if (surface.kind === 'glued') {
       // The port is all a glued layer covers, the way the viewport's layer
       // covers the viewport. The content behind it is the wrapper's business.
       const el = surface.element
       const style = getComputedStyle(el)
-      this.width = el.clientWidth
-      this.height = el.clientHeight
       this.spanWidth = el.scrollWidth
       this.spanHeight = el.scrollHeight
       this.gluePad = {
         top: parseFloat(style.paddingTop) || 0,
         left: parseFloat(style.paddingLeft) || 0,
+        right: parseFloat(style.paddingRight) || 0,
       }
-      return
     }
-    const [w, h] =
-      surface.kind === 'scroller'
-        ? [surface.element.scrollWidth, surface.element.scrollHeight]
-        : surface.kind === 'viewport'
-          ? [window.innerWidth, window.innerHeight]
-          : [
-              Math.max(root.scrollWidth, window.innerWidth),
-              Math.max(root.scrollHeight, window.innerHeight),
-            ]
-    this.width = w
-    this.height = h
   }
 
   /**
@@ -436,24 +440,22 @@ export class Scrim {
     const w = `${this.width}px`
     const h = `${this.height}px`
     if (this.glued) {
+      const pad = this.fromRight ? this.gluePad.right : this.gluePad.left
       Object.assign(this.glued.wrapper.style, {
         width: `${this.spanWidth}px`,
         height: `${this.spanHeight}px`,
+        ...across(this.fromRight, 0),
       })
       Object.assign(this.glued.held.style, {
         width: w,
         height: h,
         top: `${-this.gluePad.top}px`,
-        left: `${-this.gluePad.left}px`,
+        ...across(this.fromRight, -pad),
       })
     }
-    this.element.style.width = w
-    this.element.style.height = h
-    this.blocking.style.width = w
-    this.blocking.style.height = h
-    if (this.haloLayer) {
-      this.haloLayer.style.width = w
-      this.haloLayer.style.height = h
+    const pin = across(this.pinnedRight(), 0)
+    for (const layer of [this.element, this.blocking, this.haloLayer]) {
+      if (layer) Object.assign(layer.style, { width: w, height: h, ...pin })
     }
     // The rectangles are the complement of the holes within the size. Not
     // through `draw`, which halts whatever is running: a morph cut short here
@@ -661,26 +663,17 @@ export class Scrim {
    */
   seen(): Rect {
     const { surface } = this
+    const at = scrolledOf(surface)
     if (surface.kind === 'scroller') {
       const { element } = surface
-      return {
-        x: element.scrollLeft,
-        y: element.scrollTop,
-        width: element.clientWidth,
-        height: element.clientHeight,
-      }
+      return { ...at, width: element.clientWidth, height: element.clientHeight }
     }
     // The viewport's layer is the viewport, and a glued one is its scrollport,
     // so in both cases what is seen is the whole of the layer.
     if (surface.kind === 'viewport' || surface.kind === 'glued') {
-      return { x: 0, y: 0, width: this.width, height: this.height }
+      return { ...at, width: this.width, height: this.height }
     }
-    return {
-      x: window.scrollX,
-      y: window.scrollY,
-      width: window.innerWidth,
-      height: window.innerHeight,
-    }
+    return { ...at, width: window.innerWidth, height: window.innerHeight }
   }
 
   /** The mask and the blocking, which every way of showing cutouts owes. */

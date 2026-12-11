@@ -1109,6 +1109,112 @@ test('a step that says nothing about scrolling leaves the page where it was', as
   window.scrollTo(0, 0)
 })
 
+// A right-to-left page scrolls from its right edge, and its offset across runs
+// from minus its limit to zero — DESIGN.md, **A right-to-left surface scrolls
+// from its right edge, and its layers are pinned there**. Every claim the
+// first constraint makes holds there as it does left to right.
+
+/**
+ * A right-to-left page 3000px across and down, and a way to put a button on
+ * it, `inline` px in from its start edge, which is its right edge.
+ */
+function rightToLeftPage(): (text: string, inline: number, top: number) => HTMLElement {
+  document.documentElement.dir = 'rtl'
+  onTestFinished(() => {
+    document.documentElement.removeAttribute('dir')
+    window.scrollTo(0, 0)
+  })
+  const wide = keep(document.createElement('div'))
+  Object.assign(wide.style, { position: 'relative', width: '3000px', height: '3000px' })
+  document.body.append(wide)
+  return (text, inline, top) => {
+    const el = document.createElement('button')
+    el.textContent = text
+    Object.assign(el.style, {
+      position: 'absolute',
+      insetInlineStart: `${inline}px`,
+      top: `${top}px`,
+      width: '120px',
+      height: '40px',
+      margin: '0',
+    })
+    wide.append(el)
+    return el
+  }
+}
+
+/** How far the page can go across, read off the page by going there. */
+const rangeAcross = (): [number, number] => {
+  const [x, y] = [window.scrollX, window.scrollY]
+  window.scrollTo(-1e6, y)
+  const least = window.scrollX
+  window.scrollTo(1e6, y)
+  const most = window.scrollX
+  window.scrollTo(x, y)
+  return [least, most]
+}
+
+test("on a right-to-left page scrolled sideways, only the step's target can be reached", async () => {
+  const place = rightToLeftPage()
+  // 1000px in from the right edge, the screen shows what lies from 1000px to
+  // 1000px and its own width in from the start edge.
+  const target = place('target', 1150, 100)
+  const other = place('other', 1250, 300)
+  const next = place('next', 1150, 500)
+  const range = rangeAcross()
+  expect(range[0]).toBeLessThan(0)
+  window.scrollTo(-1000, 0)
+
+  const leko = start([
+    { id: 'one', target: { elements: () => target, interactive: true } },
+    { id: 'two', target: { elements: () => next, interactive: true } },
+  ])
+  await framed()
+  expect(centre(target)).toBe(target)
+  expect(absorbed(other)).toBe(true)
+  expect(absorbed(next)).toBe(true)
+
+  // Further in and back out again: the layers ride the page, so nothing is
+  // drawn again and the hole is still on its target.
+  for (const x of [-1100, -1000]) {
+    window.scrollTo(x, 0)
+    expect(centre(target)).toBe(target)
+    expect(absorbed(other)).toBe(true)
+  }
+
+  press()
+  await framed()
+  expect(centre(next)).toBe(next)
+  expect(absorbed(target)).toBe(true)
+
+  leko.stop()
+  expect(scrim()).toBeNull()
+  expect(centre(other)).toBe(other)
+  expect(rangeAcross()).toEqual(range)
+})
+
+test('a step that scrolls on a right-to-left page ends with its target on screen', async () => {
+  const place = rightToLeftPage()
+  // In view across and below the fold, then a long way left of the screen.
+  const below = place('below', 1150, 2000)
+  const left = place('left', 2700, 2100)
+  window.scrollTo(-1000, 0)
+
+  start([
+    { id: 'below', target: { elements: () => below, interactive: true }, scroll: true },
+    { id: 'left', target: { elements: () => left, interactive: true }, scroll: true },
+  ])
+  await framed()
+  expect(window.scrollX).toBe(-1000)
+  expect(centre(below)).toBe(below)
+  expect(offCentre(below)).toBeCloseTo(0, 0)
+
+  press()
+  await framed()
+  expect(window.scrollX).toBeLessThan(-1000)
+  expect(centre(left)).toBe(left)
+})
+
 /** A footer of the host's, fixed along the bottom 150px of the screen. */
 const footer = (): HTMLElement =>
   box('footer', { left: '0', bottom: '0', width: '100%', height: '150px' })

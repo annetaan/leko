@@ -19,6 +19,7 @@ import { messageSides } from './message-sides.js'
 import { movedByTheUpdate } from './moved-by-the-update.js'
 import { nestedScroller } from './nested-scroller.js'
 import { nextControl } from './next-control.js'
+import { rightToLeft } from './right-to-left.js'
 import { scrollableTarget } from './scrollable-target.js'
 import { screenFillingHole } from './screen-filling-hole.js'
 import { scrollsIntoView } from './scrolls-into-view.js'
@@ -66,6 +67,7 @@ export const cases: Case[] = [
   stepMotion,
   fixedChrome,
   stickyHeader,
+  rightToLeft,
   messageSides,
   screenFillingHole,
   hostChrome,
