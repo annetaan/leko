@@ -6,8 +6,10 @@ runners:
   pj-planner: agy
   pj-reviewer: agy
 express: true
+decisions: issue
 evaluated: 2026-12-09
 review-by: 2027-03-09
+exclude-labels: ["not yet"]
 ---
 ## Why this level
 
@@ -47,3 +49,7 @@ This level is proposed as `high`. The code is tidy enough for a smaller model to
 ### What would move it
 
 If runs at `high` come back with few send-backs and the 14-day fix rate falls well below 0.31, `standard` is worth trying again. A fix rate that stays near a third at `high` would mean the slips come from somewhere review does not reach.
+
+## Left out of the express runs
+
+Issues labelled `not yet` are left out of the express runs: a good idea, but not for now.
